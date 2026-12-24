@@ -1,0 +1,35 @@
+# Local development. The app talks to the fake TMS unless you change TMS_BASE_URL.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ndr
+      POSTGRES_PASSWORD: ndr
+      POSTGRES_DB: ndr
+    ports: ["127.0.0.1:5440:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ndr -d ndr"]
+      interval: 2s
+      retries: 15
+
+  fake-tms:
+    build: .
+    command: python -m uvicorn fake_tms.server:app --host 0.0.0.0 --port 9000
+    environment:
+      FAKE_TMS_ERROR_RATE: "0.05"
+    ports: ["127.0.0.1:9010:9000"]
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://ndr:ndr@db:5432/ndr
+      TMS_BASE_URL: http://fake-tms:9000
+      EVAL_HOOKS_ENABLED: "true"
+    ports: ["127.0.0.1:8010:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      fake-tms: { condition: service_started }
+
+volumes:
+  db:

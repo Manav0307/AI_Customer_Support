@@ -1,0 +1,12 @@
+.git
+.env
+.venv
+Dataset_Info
+probe_output
+docs
+**/node_modules
+**/dist
+**/__pycache__
+**/*.egg-info
+**/.pytest_cache
+**/.ruff_cache

@@ -1,0 +1,36 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Pilot pack: contains customer names, phones and addresses
+Dataset_Info/
+
+# Raw probe output may contain keys or customer data
+probe_output/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Frontend
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Local tools
+.claude/
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db
+*.egg-info/
+
+phases/
