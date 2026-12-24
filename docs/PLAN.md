@@ -1,17 +1,17 @@
 # Dellivery NDR rescue agent: project plan
 
-Each phase has its own file with the work, challenges and solutions, what I need from you, and how we know it is finished. The technical design is in [ARCHITECTURE.md](ARCHITECTURE.md).
+The technical design is in [ARCHITECTURE.md](ARCHITECTURE.md). Detailed working notes for each phase are kept outside this repository.
 
 ## Phases
-0. [Setup and TMS probing](phases/phase-0-setup-and-tms-probing.md)
-1. [Discovery note](phases/phase-1-discovery.md) (M1)
-2. [TMS client and ingestion](phases/phase-2-tms-integration.md) (M2)
-3. [Conversation agent and test hooks](phases/phase-3-conversation-agent.md) (M3)
-4. [Write-back and timeline](phases/phase-4-write-back-and-timeline.md) (M4)
-5. [Safety and privacy](phases/phase-5-safety.md) (M6)
-6. [Ops console](phases/phase-6-ops-console.md) (M5)
-7. [Evaluation, cost and brand settings](phases/phase-7-evaluation-cost-brands.md) (G1, G2)
-8. [Deployment, bonus and walkthrough](phases/phase-8-deploy-bonus-walkthrough.md)
+0. Setup and TMS probing ([findings](tms-notes.md))
+1. [Discovery note](discovery.md) (M1)
+2. TMS client and ingestion (M2)
+3. Conversation agent and test hooks (M3)
+4. Write-back and timeline (M4)
+5. Safety and privacy (M6)
+6. Ops console (M5)
+7. Evaluation, cost and brand settings (G1, G2)
+8. Deployment, bonus and walkthrough
 
 Masking, the opt-out gate and a first Render deployment start early. Phases 5 and 8 complete and test them.
 

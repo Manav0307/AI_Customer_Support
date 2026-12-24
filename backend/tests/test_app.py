@@ -22,3 +22,8 @@ async def test_health_reports_an_unreachable_database(monkeypatch):
         response = await client.get("/health")
     assert response.status_code == 503
     assert response.json()["database"] == "unavailable"
+
+
+def test_a_deployment_needs_its_own_secret():
+    with pytest.raises(ValueError, match="APP_SECRET"):
+        Settings(_env_file=None, environment="production")

@@ -18,6 +18,7 @@ services:
     command: python -m uvicorn fake_tms.server:app --host 0.0.0.0 --port 9000
     environment:
       FAKE_TMS_ERROR_RATE: "0.05"
+      FAKE_TMS_DEV_KEY: tms_dev
     ports: ["127.0.0.1:9010:9000"]
 
   app:
@@ -25,6 +26,7 @@ services:
     environment:
       DATABASE_URL: postgresql://ndr:ndr@db:5432/ndr
       TMS_BASE_URL: http://fake-tms:9000
+      TMS_API_KEY: tms_dev
       EVAL_HOOKS_ENABLED: "true"
     ports: ["127.0.0.1:8010:8000"]
     depends_on:

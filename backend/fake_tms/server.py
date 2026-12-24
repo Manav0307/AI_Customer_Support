@@ -91,6 +91,7 @@ def create_app(
     error_rate: float = 0.0,
     rate_limit: int = RATE_LIMIT,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    dev_key: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Fake Dellivery TMS")
     tenants: dict[str, Tenant] = {}
@@ -118,9 +119,8 @@ def create_app(
             ],
         }
 
-    def seed(tenant: Tenant) -> None:
+    def seed(tenant: Tenant, prefix: str) -> None:
         rng = random.Random(7)
-        prefix = secrets.token_hex(2).upper()
         for i in range(seed_count):
             city = rng.choice(list(CITIES))
             reason = rng.choice(list(REASONS))
@@ -216,7 +216,7 @@ def create_app(
     async def create_tenant() -> dict[str, Any]:
         key = f"tms_{secrets.token_hex(16)}"
         tenants[key] = Tenant()
-        seed(tenants[key])
+        seed(tenants[key], secrets.token_hex(2).upper())
         return {
             "tenant_id": f"t{secrets.token_hex(4)}",
             "api_key": key,
@@ -406,7 +406,14 @@ def create_app(
 
         return await handle(request, work)
 
+    if dev_key:
+        # A fixed key and fixed shipment numbers, so restarts do not confuse local work.
+        tenants[dev_key] = Tenant()
+        seed(tenants[dev_key], "DEV")
     return app
 
 
-app = create_app(error_rate=float(os.environ.get("FAKE_TMS_ERROR_RATE", "0")))
+app = create_app(
+    error_rate=float(os.environ.get("FAKE_TMS_ERROR_RATE", "0")),
+    dev_key=os.environ.get("FAKE_TMS_DEV_KEY"),
+)

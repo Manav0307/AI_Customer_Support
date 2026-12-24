@@ -15,6 +15,7 @@ Measured on 24 December 2026 with our own sandbox key. Items marked **[test]** a
 ## Reading
 - Pages hold 50 events at most, even if more are requested. **[test]** A full load is 40 pages.
 - The last page has `next_page: null`. A page past the end is empty, not an error.
+- New NDRs are added at the end of the list, so they appear on the last page.
 - `?awb=` adds `status: open|closed`. An unknown shipment gives an empty list there, but 404 from `/v1/shipments/{awb}`.
 - An address update changes the shipment, but the NDR keeps the old address.
 - `/v1/sandbox/ndr` accepts any reason code, so the agent needs a flow for unknown reasons.
@@ -31,7 +32,7 @@ Measured on 24 December 2026 with our own sandbox key. Items marked **[test]** a
 ## Limits and failures
 - 30 requests per clock minute. The counter resets at :00, and `Retry-After` gives the seconds left.
 - Two simultaneous writes with one key produced one re-attempt.
-- Random 500s appeared on 2 of about 100 calls in the first probes, both on reads.
+- Random 500s appeared on 2 of about 100 calls in the first probes, both on reads. One later 500 took 12 seconds to arrive, so requests need a timeout.
 
 ## Not known yet
 - **Whether a failed write was still applied.** We saw no failed writes. The brief says the test TMS does this, so our fake can produce it.

@@ -27,11 +27,11 @@ One FastAPI service runs the API, the worker and the built React pages. Postgres
 The TMS stores shipments and delivery updates. It does not store our chats, confirmations, retries, reminders, takeovers, AI cost or metrics.
 
 ## Components
-- **Ingestion:** saves each NDR once from polling or webhooks.
+- **Ingestion:** saves each NDR once from polling or webhooks. New NDRs appear on the last page, so a normal poll reads one or two pages, with a full load every hour.
 - **Orchestrator:** owns conversation state and handles one message at a time per chat.
 - **Understanding:** rules for STOP, yes/no, dates, slots and pincodes, then AI for unclear masked text.
 - **Policy:** checks dates, serviceability, brand permissions and opt-outs. Only this code approves a write.
-- **TMS gateway:** the only route to the TMS, with one limiter per key. Customer writes go before polling.
+- **TMS gateway:** the only route to the TMS, with one limiter per key. At most 29 calls in any 60 seconds, of which polling may use 20.
 - **Send gate:** the only route to customers. It checks opt-out, takeover and forbidden promises.
 - **Worker:** takes jobs from Postgres, retries writes, sends reminders and recovers after a crash.
 
@@ -59,7 +59,7 @@ OPEN -> COLLECTING -> AWAITING_CONFIRMATION -> WRITING -> RESOLVED
 2. Send the request through the limiter.
 3. **Success:** check that the response is for this shipment, then store the result.
 4. **Timeout, 429 or 5xx:** retry with the same key.
-5. **Result still unknown:** read the shipment and compare it with the intent.
+5. **Result still unknown:** read the shipment and compare it with the intent. If that fails too, the worker tries again later.
 6. **Invalid request:** stop and ask for a correction or a human.
 7. **Restart:** load unfinished writes and continue from step 4.
 
@@ -74,7 +74,7 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 ## Database
 - `tenants`: TMS connection with encrypted key
 - `brands`: tone, allowed actions and languages
-- `shipments`, `ndrs`: local copies of TMS data
+- `ndrs`: failed deliveries loaded from the TMS
 - `conversations`, `messages`: state, language, owner and chat history
 - `proposals`: exactly what the customer was asked to confirm
 - `tms_writes`: intent, unique key, attempts and result
@@ -87,7 +87,7 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 ## Main API
 - `POST /api/eval/conversations`: takes `awb` and `tms_api_key`; returns `conversation_id` and `messages`
 - `POST /api/eval/conversations/{id}/messages`: takes `text`; returns `messages` after any TMS write
-- `POST /api/webhooks/tms`: receives NDR signals
+- `POST /api/webhooks/tms/{token}`: receives NDR signals; the secret token keeps strangers out
 - `GET /api/conversations`, `GET /api/shipments/{awb}/timeline`, `GET /api/metrics`: console data
 - `POST /api/conversations/{id}/takeover`, `/handback`, `/messages`: human actions
 - `GET /api/stream`: live console updates
