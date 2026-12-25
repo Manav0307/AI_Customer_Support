@@ -2,8 +2,9 @@
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
-from app.agent.rules import Phrases, clean, words
+from app.agent.rules import Phrases, clean, read_message, words
 
 _PIN_WORD = (
     r"(?:pin\s*code|pincode|pin\s*no|pin|postal\s*code|zip"
@@ -132,13 +133,23 @@ def _street(text: str) -> str | None:
         for piece in sentence.split(","):
             piece = LEAD.sub("", f" {piece} ").strip() if not pieces and not kept else piece.strip()
             tokens = words(clean(piece))
-            if not tokens or (not any(c.isdigit() for c in piece) and _is_talk(tokens)):
+            if not tokens or _is_delivery_time(piece, tokens):
+                continue
+            if not any(c.isdigit() for c in piece) and _is_talk(tokens):
                 continue
             pieces.append(piece)
         if pieces:
             kept.append(", ".join(pieces))
     line = _tidy(", ".join(kept))
     return line if line and len(line) >= 3 else None
+
+
+def _is_delivery_time(piece: str, tokens: list[str]) -> bool:
+    """ "Come Monday morning" after an address. "Sunday Market Road" stays."""
+    if ADDRESS_WORDS.found(tokens):
+        return False
+    found = read_message(piece, date(2026, 1, 5))  # only whether there is a day matters
+    return bool((found.day and found.slot) or (found.wants_delivery and (found.day or found.slot)))
 
 
 def _is_talk(tokens: list[str]) -> bool:

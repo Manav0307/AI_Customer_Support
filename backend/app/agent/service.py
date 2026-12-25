@@ -24,10 +24,11 @@ from app.agent.templates import date_name, say, slot_name
 from app.config import get_settings
 from app.models import AiCall, ChatMessage, Conversation, Ndr, OptOut, Proposal, TmsWrite
 from app.security import fingerprint
-from app.tms.client import TmsClient, TmsRejected, TmsUnavailable
+from app.timeline import record
+from app.tms.client import TmsClient, TmsError, TmsRejected, TmsUnavailable
 from app.tms.ingest import Sessions
 from app.tms.registry import TmsRegistry
-from app.tms.writes import ConflictingWrite, plan_write, send_write
+from app.tms.writes import OPEN_STATUS, ConflictingWrite, plan_write, send_write
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +102,7 @@ class Agent:
                 if await _is_blocked(session, ndr, source):
                     chat.state = "opted_out"
                     return chat
+                record(session, ndr.id, "started", source=source)
                 await Turn(self, session, chat, self._client(ndr)).open(language)
             return chat
 
@@ -109,11 +111,8 @@ class Agent:
         async with self.lock(conversation_id):
             async with self._sessions.begin() as session:
                 chat = await session.get_one(Conversation, conversation_id)
-                session.add(
-                    ChatMessage(conversation_id=chat.id, sender="customer", text=text[:4000])
-                )
-                await session.flush()
                 turn = Turn(self, session, chat, self._client(chat.ndr))
+                await turn.save_message("customer", text[:4000])
                 await turn.handle(text[:4000])
             replies = turn.replies
             if turn.confirmed_proposal:
@@ -155,7 +154,7 @@ class Agent:
                     await self._complete(proposal_id, tell_if_slow=False)
 
     async def start_outreach(self, tenant_id: int) -> None:
-        """Contact customers with recent failures, newest first."""
+        """Contact customers with recent failures, newest first, unless already handled."""
         oldest = self._now() - timedelta(hours=get_settings().outreach_max_age_hours)
         async with self._sessions() as session:
             ndrs = await session.scalars(
@@ -171,7 +170,30 @@ class Agent:
             )
             batch = list(ndrs)
         for ndr in batch:
-            await self.start(ndr, "outreach")
+            try:
+                shipment = await self._client(ndr).get_shipment(ndr.awb, urgent=False)
+            except TmsError as exc:
+                log.warning("Could not check %s before contact: %s", ndr.awb, exc)
+                continue
+            if shipment.get("status") == OPEN_STATUS:
+                await self.start(ndr, "outreach")
+            else:
+                await self._skip(ndr, str(shipment.get("status")))
+
+    async def _skip(self, ndr: Ndr, status: str) -> None:
+        """The desk or courier was faster. Remember it, so we do not check again."""
+        async with self._sessions.begin() as session:
+            session.add(
+                Conversation(
+                    id=uuid.uuid4().hex,
+                    ndr_pk=ndr.id,
+                    source="outreach",
+                    language="en",
+                    state="closed",
+                    outcome="already_handled",
+                )
+            )
+            record(session, ndr.id, "skipped", status=status)
 
     def _client(self, ndr: Ndr) -> TmsClient:
         return self._registry.client_for(ndr.tenant)
@@ -181,6 +203,7 @@ class Agent:
         done: list[TmsWrite] = []
         failed: TmsWrite | None = None
         conflict = False
+        just_checked = False  # one look at the shipment is enough for all changes
         async with self._sessions() as session:
             proposal = await session.get_one(Proposal, proposal_id)
             if proposal.status != "confirmed":
@@ -201,7 +224,10 @@ class Agent:
                 break
             waiting = write.status == "pending" and write.next_attempt_at > datetime.now(UTC)
             if write.status == "pending" and (tell_if_slow or not waiting):
-                write = await send_write(self._sessions, self._registry, write.id)
+                write = await send_write(
+                    self._sessions, self._registry, write.id, check_first=not just_checked
+                )
+                just_checked = True
             if write.status == "pending":
                 return await self._report_slow(proposal.conversation_id) if tell_if_slow else []
             if write.status == "rejected":
@@ -257,6 +283,8 @@ class Turn:
         self._client = client
         self._now = agent._now()
         self._notes: list[str] = []  # short remarks sent before the next question
+        self._message_id: int | None = None  # the customer message we are answering
+        self._read_by = "rules"
         self.replies: list[str] = []
         self.confirmed_proposal: int | None = None
         self.opted_out_write: int | None = None
@@ -268,10 +296,21 @@ class Turn:
         self._notes = []
         if not text or await _is_blocked(self._session, self._ndr, self._chat.source):
             return
-        self._session.add(ChatMessage(conversation_id=self._chat.id, sender="agent", text=text))
-        await self._session.flush()
+        await self.save_message("agent", text)
         self.replies.append(text)
         self._schedule_nudge()
+
+    async def save_message(self, sender: str, text: str) -> None:
+        message = ChatMessage(conversation_id=self._chat.id, sender=sender, text=text)
+        self._session.add(message)
+        await self._session.flush()
+        if sender == "customer":
+            self._message_id = message.id
+        await self._record("message", message_id=message.id)
+
+    async def _record(self, kind: str, **data: Any) -> None:
+        record(self._session, self._ndr.id, kind, **data)
+        await self._session.flush()  # keeps the events in the order they happened
 
     def _schedule_nudge(self) -> None:
         """Only while we are waiting for an answer."""
@@ -315,6 +354,7 @@ class Turn:
             await self._to_human("no_reply", tell=False)
             return
         chat.reminded = True
+        await self._record("reminded")
         proposal = await self._open_proposal()
         question = self._describe(proposal.actions) if proposal else self._question_text()
         await self.send(self._say("reminder", brand=self._ndr.brand), question)
@@ -331,6 +371,7 @@ class Turn:
         if chat.state == "opted_out":
             return
         if message.stop:
+            await self._record_understood(message)
             await self._opt_out()
             return
         if chat.state in WITH_HUMAN:
@@ -344,13 +385,28 @@ class Turn:
         parts = self._read_address(text, message)
         if not parts and (message.partial or not message.understood):
             await self._ask_ai(text, message)
-            if message.stop:
-                await self._opt_out()
-                return
+        await self._record_understood(message, parts)
+        if message.stop:
+            await self._opt_out()
+            return
         if chat.state in ENDED:
             await self._after_end(message, parts)
         else:
             await self._decide(message, parts)
+
+    async def _record_understood(self, message: Message, parts: AddressParts | None = None) -> None:
+        names = (
+            "stop", "human", "discount", "pay_online", "wants_return", "wants_delivery", "abuse",
+            "off_topic", "address_fine", "wants_address", "yes", "no", "greeting", "too_late",
+        )  # fmt: skip
+        found = [n.replace("_", " ") for n in names if getattr(message, n)]
+        if message.day:
+            found.append(f"day {message.day.isoformat()}")
+        if message.slot:
+            found.append(f"slot {message.slot}")
+        if parts:
+            found += [f"new {n}" for n in ("line1", "landmark", "pincode") if getattr(parts, n)]
+        await self._record("understood", message_id=self._message_id, found=found, by=self._read_by)
 
     def _read_address(self, text: str, message: Message) -> AddressParts:
         chat = self._chat
@@ -399,6 +455,7 @@ class Turn:
                 )
             )
         if reading and not (reading.intent == "unclear" and message.understood):
+            self._read_by = usage.model if usage else "an earlier answer"
             self._apply_reading(message, reading)
 
     def _apply_reading(self, message: Message, reading: Reading) -> None:
@@ -587,6 +644,7 @@ class Turn:
             draft["landmark"] = parts.landmark
         if parts.pincode:
             problem = await self._pincode_problem(parts.pincode)
+            await self._record("pincode_checked", problem=problem)
             if problem == "unavailable":
                 await self._to_human("pincode_check_failed")
                 return False
@@ -663,7 +721,10 @@ class Turn:
 
     async def _propose(self, actions: list[dict[str, Any]]) -> None:
         await self._replace_open_proposal()
-        self._session.add(Proposal(conversation_id=self._chat.id, actions=actions, status="open"))
+        proposal = Proposal(conversation_id=self._chat.id, actions=actions, status="open")
+        self._session.add(proposal)
+        await self._session.flush()
+        await self._record("proposed", proposal_id=proposal.id)
         self._chat.state = "confirming"
         self._chat.question = "confirm"
         await self.send(self._describe(actions))
@@ -704,6 +765,7 @@ class Turn:
         proposal.confirmed_at = self._now
         self._chat.state = "writing"
         self.confirmed_proposal = proposal.id
+        await self._record("confirmed", proposal_id=proposal.id, message_id=self._message_id)
 
     async def _yes_without_proposal(self) -> None:
         """ "Yes" to an open question: move forward instead of guessing."""
@@ -768,6 +830,7 @@ class Turn:
         self._chat.state = "needs_human"
         self._chat.handoff_reason = reason
         self._chat.nudge_at = None
+        await self._record("handed_over", reason=reason)
         if tell:
             await self.send(self._say("handoff"))
 
@@ -776,6 +839,7 @@ class Turn:
         self._chat.state = "closed"
         self._chat.outcome = self._chat.outcome or "close_politely"
         await self.send(self._say("close_politely"))
+        await self._record("closed")
 
     async def _opt_out(self) -> None:
         """Say goodbye once, then block every later message."""
@@ -783,6 +847,7 @@ class Turn:
         chat, ndr = self._chat, self._ndr
         chat.state = "opted_out"
         chat.outcome = chat.outcome or "opt_out"
+        await self._record("opted_out")
         await self.send(self._say("opted_out"))
         chat.nudge_at = None
         await self._session.execute(
@@ -868,6 +933,7 @@ class Turn:
         elif any(w.action in ("reattempt", "rto") for w in done):
             chat.state = "resolved"
             await self.send()
+            await self._record("resolved", outcome=chat.outcome)
         else:
             # An address or payment change leaves the parcel without a delivery slot.
             chat.state = "collecting"

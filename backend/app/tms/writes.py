@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from app.models import Ndr, TmsWrite
+from app.timeline import record
 from app.tms.client import TmsClient, TmsError, TmsRejected, TmsUnavailable
 from app.tms.ingest import Sessions
 from app.tms.registry import TmsRegistry
@@ -21,6 +22,8 @@ log = logging.getLogger(__name__)
 # "finished writes never change" rule still prevent a double booking.
 LEASE = timedelta(minutes=5)
 MAX_RETRY_DELAY = 300
+# The TMS keeps this status until the shipment gets a new slot or is returned.
+OPEN_STATUS = "NDR"
 
 
 class ConflictingWrite(Exception):
@@ -69,10 +72,14 @@ async def plan_write(
     raise ConflictingWrite(existing)
 
 
-async def send_write(sessions: Sessions, registry: TmsRegistry, write_id: int) -> TmsWrite:
+async def send_write(
+    sessions: Sessions, registry: TmsRegistry, write_id: int, *, check_first: bool = True
+) -> TmsWrite:
     """Try to complete one saved write, and return its latest state.
 
-    `pending` means we do not know yet; the worker will keep trying.
+    `pending` means we do not know yet; the worker will keep trying. We read the shipment
+    first, because the desk or courier may have changed it. Skip that only when an earlier
+    write in the same step has just done it.
     """
     write = await _claim(sessions, write_id)
     if write is None:  # finished, or another task is sending it now
@@ -81,18 +88,42 @@ async def send_write(sessions: Sessions, registry: TmsRegistry, write_id: int) -
 
     client = registry.client_for(write.ndr.tenant)
     awb = write.ndr.awb
+    problems: list[str] = []
     try:
+        if check_first and write.action != "opt-out":
+            shipment = await client.get_shipment(awb, problems=problems)
+            # Sending an unchanged address again does no harm, and the TMS then logs it.
+            if write.action != "address" and is_applied(write.action, write.payload, shipment):
+                how = "found" if write.attempts > 1 else "already_there"
+                return await _succeed(sessions, write_id, shipment, how, problems)
+            if shipment.get("status") != OPEN_STATUS:
+                log.warning("%s for %s stopped: the shipment has changed", write.action, awb)
+                return await _reject(
+                    sessions,
+                    write_id,
+                    "SHIPMENT_CHANGED",
+                    problems,
+                    status=shipment.get("status"),
+                    next_attempt=shipment.get("next_attempt"),
+                )
+        async with sessions.begin() as session:
+            record(session, write.ndr_pk, "write_sent", write_id=write_id, attempt=write.attempts)
         response = await client.write(
-            awb, write.action, write.payload, idempotency_key=write.idempotency_key
+            awb,
+            write.action,
+            write.payload,
+            idempotency_key=write.idempotency_key,
+            problems=problems,
         )
     except TmsRejected as exc:
         log.warning("TMS rejected %s for %s: %s", write.action, awb, exc.code)
-        return await _finish(sessions, write_id, status="rejected", error_code=exc.code)
+        return await _reject(sessions, write_id, exc.code, problems)
     except TmsUnavailable:
         response = await _find_applied(client, write)
         if response is None:
-            return await _retry_later(sessions, write)
-    return await _finish(sessions, write_id, status="succeeded", response=response)
+            return await _retry_later(sessions, write, problems)
+        return await _succeed(sessions, write_id, response, "found", problems)
+    return await _succeed(sessions, write_id, response, "response", problems)
 
 
 async def due_writes(sessions: Sessions, limit: int = 20) -> list[int]:
@@ -139,29 +170,44 @@ async def _claim(sessions: Sessions, write_id: int) -> TmsWrite | None:
         )
 
 
-async def _finish(sessions: Sessions, write_id: int, **values: Any) -> TmsWrite:
-    return await _update(sessions, write_id, completed_at=func.now(), lease_until=None, **values)
+async def _succeed(
+    sessions: Sessions, write_id: int, response: dict[str, Any], how: str, problems: list[str]
+) -> TmsWrite:
+    values = {"status": "succeeded", "response": response, "completed_at": func.now()}
+    event = {"how": how, "problems": problems}
+    return await _update(sessions, write_id, values, "write_succeeded", event)
 
 
-async def _retry_later(sessions: Sessions, write: TmsWrite) -> TmsWrite:
+async def _reject(
+    sessions: Sessions, write_id: int, code: str, problems: list[str], **found: Any
+) -> TmsWrite:
+    values = {"status": "rejected", "error_code": code, "completed_at": func.now()}
+    event = {"code": code, "problems": problems, **found}
+    return await _update(sessions, write_id, values, "write_rejected", event)
+
+
+async def _retry_later(sessions: Sessions, write: TmsWrite, problems: list[str]) -> TmsWrite:
     delay = min(5 * 2 ** (write.attempts - 1), MAX_RETRY_DELAY)
     log.warning("%s for %s is still unknown, retrying in %ds", write.action, write.ndr.awb, delay)
-    return await _update(
-        sessions,
-        write.id,
-        lease_until=None,
-        next_attempt_at=func.now() + timedelta(seconds=delay),
-    )
+    values = {"next_attempt_at": func.now() + timedelta(seconds=delay)}
+    event = {"retry_in": delay, "problems": problems}
+    return await _update(sessions, write.id, values, "write_waiting", event)
 
 
-async def _update(sessions: Sessions, write_id: int, **values: Any) -> TmsWrite:
+async def _update(
+    sessions: Sessions, write_id: int, values: dict[str, Any], kind: str, event: dict[str, Any]
+) -> TmsWrite:
+    """Release the write with its new state, and note it in the timeline."""
     async with sessions.begin() as session:
-        await session.execute(
+        ndr_pk = await session.scalar(
             # A finished write never changes, even if a slow second sender reports late.
             update(TmsWrite)
             .where(TmsWrite.id == write_id, TmsWrite.status == "pending")
-            .values(**values)
+            .values(lease_until=None, **values)
+            .returning(TmsWrite.ndr_pk)
         )
+        if ndr_pk is not None:
+            record(session, ndr_pk, kind, write_id=write_id, **event)
         return await session.get_one(TmsWrite, write_id, populate_existing=True)
 
 

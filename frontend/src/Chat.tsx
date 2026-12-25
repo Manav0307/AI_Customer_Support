@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
+import { Timeline } from "./Timeline";
 
 type Message = { id: number; sender: "agent" | "customer" | "human"; text: string; at: string };
-type Conversation = { brand: string; item: string; opted_out: boolean; messages: Message[] };
+type Conversation = { brand: string; item: string; opted_out: boolean; demo: boolean; messages: Message[] };
 
 const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
 
@@ -11,6 +12,7 @@ export function Chat({ token }: { token: string }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState("");
   const [error, setError] = useState("");
+  const [showHistory, setShowHistory] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -55,6 +57,7 @@ export function Chat({ token }: { token: string }) {
   if (!chat) return <main className="start"><p role="status">{error || "Opening your chat…"}</p></main>;
 
   return (
+    <div className={showHistory ? "with-history" : undefined}>
     <div className="chat">
       <header>
         <span className="avatar" aria-hidden="true">D</span>
@@ -62,6 +65,11 @@ export function Chat({ token }: { token: string }) {
           <h1>Dellivery</h1>
           <p>{chat.brand} · {chat.item}</p>
         </div>
+        {chat.demo && (
+          <button className="history-toggle" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>
+            What happened
+          </button>
+        )}
       </header>
       <main role="log" aria-label="Messages">
         {chat.messages.map((m) => (
@@ -94,6 +102,17 @@ export function Chat({ token }: { token: string }) {
           </svg>
         </button>
       </form>
+    </div>
+    {showHistory && (
+      <aside className="history" aria-label="Shipment history">
+        <header>
+          <h2>What happened</h2>
+          <button onClick={() => setShowHistory(false)}>Close</button>
+        </header>
+        <p>Every step, as the operations team will see it. Only demo chats show this.</p>
+        <Timeline url={`/api/demo/timeline/${token}`} refresh={chat} />
+      </aside>
+    )}
     </div>
   );
 }

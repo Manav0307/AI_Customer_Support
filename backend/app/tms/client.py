@@ -58,8 +58,10 @@ class TmsClient:
         body = await self._request("GET", "/v1/ndr", params={"awb": awb}, urgent=urgent)
         return body["data"]
 
-    async def get_shipment(self, awb: str) -> dict[str, Any]:
-        return await self._request("GET", f"/v1/shipments/{awb}")
+    async def get_shipment(
+        self, awb: str, *, urgent: bool = True, problems: list[str] | None = None
+    ) -> dict[str, Any]:
+        return await self._request("GET", f"/v1/shipments/{awb}", urgent=urgent, problems=problems)
 
     async def check_pincode(self, pincode: str) -> dict[str, Any]:
         # Anything but ASCII digits reaches a different route in the TMS.
@@ -73,9 +75,18 @@ class TmsClient:
         return await self._request("POST", "/v1/sandbox/ndr", json=body)
 
     async def write(
-        self, awb: str, action: str, payload: dict[str, Any], *, idempotency_key: str
+        self,
+        awb: str,
+        action: str,
+        payload: dict[str, Any],
+        *,
+        idempotency_key: str,
+        problems: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Change a shipment. The key must be saved first and reused on every retry."""
+        """Change a shipment. The key must be saved first and reused on every retry.
+
+        Each failed try is added to `problems`, for the shipment's timeline.
+        """
         if action not in ACTIONS:
             raise ValueError(f"Unknown TMS action: {action}")
         body = await self._request(
@@ -83,6 +94,7 @@ class TmsClient:
             f"/v1/shipments/{awb}/{action}",
             json=payload,
             headers={"Idempotency-Key": idempotency_key},
+            problems=problems,
         )
         if body.get("awb") != awb:
             # The TMS answers a reused key with another shipment's result.
@@ -90,7 +102,14 @@ class TmsClient:
         return body
 
     async def _request(
-        self, method: str, path: str, *, urgent: bool = True, headers: dict | None = None, **kwargs
+        self,
+        method: str,
+        path: str,
+        *,
+        urgent: bool = True,
+        headers: dict | None = None,
+        problems: list[str] | None = None,
+        **kwargs,
     ) -> dict[str, Any]:
         headers = {**(headers or {}), "Authorization": f"Bearer {self._api_key}"}
         problem = ""
@@ -111,6 +130,8 @@ class TmsClient:
                     raise _rejection(response)
             except (httpx.TransportError, TimeoutError, ValueError) as exc:
                 problem = type(exc).__name__
+            if problems is not None:
+                problems.append(problem)
             log.warning("TMS %s %s failed, attempt %d: %s", method, path, attempt, problem)
             if attempt < self._max_attempts and problem != "rate limited":
                 await self._sleep(random.uniform(0.2, 0.5 * 2**attempt))

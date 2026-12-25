@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.models import ChatMessage, Conversation, Ndr
 from app.security import chat_token, read_chat_token
+from app.timeline import Entry, read_timeline
 from app.tms.client import TmsError
 from app.tms.ingest import save_ndrs
 
@@ -40,6 +41,10 @@ async def _conversation(request: Request, token: str) -> Conversation:
     raise HTTPException(404, "This chat link is not valid")
 
 
+def _is_demo(chat: Conversation) -> bool:
+    return get_settings().demo_enabled and chat.source == "demo"
+
+
 @router.get("/chat/{token}")
 async def read_chat(token: str, request: Request) -> dict:
     chat = await _conversation(request, token)
@@ -56,6 +61,7 @@ async def read_chat(token: str, request: Request) -> dict:
         "brand": chat.ndr.brand,
         "item": chat.ndr.items[0]["name"] if chat.ndr.items else "",
         "opted_out": chat.state == "opted_out",
+        "demo": _is_demo(chat),
         "messages": messages,
     }
 
@@ -70,6 +76,16 @@ async def send_message(token: str, body: ChatText, request: Request) -> dict:
 @router.get("/demo")
 async def demo_available() -> dict[str, bool]:
     return {"enabled": get_settings().demo_enabled}
+
+
+@router.get("/demo/timeline/{token}")
+async def demo_timeline(token: str, request: Request) -> list[Entry]:
+    """The internal history. Only for demo chats; real ones belong in the ops console."""
+    chat = await _conversation(request, token)
+    if not _is_demo(chat):
+        raise HTTPException(404)
+    async with request.app.state.sessions() as session:
+        return await read_timeline(session, chat.ndr.tenant_id, chat.ndr.awb)
 
 
 @router.post("/demo/conversations")

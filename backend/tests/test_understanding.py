@@ -164,6 +164,23 @@ def test_a_short_answer_fills_the_part_we_asked_for(text, asked, field, value):
     assert getattr(parse_address(text, asked), field) == value
 
 
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "Come monday morning",
+        "kal shaam ko bhej do",
+        "Please deliver on 26th at 10 am",
+        "कल शाम को भेज दीजिए",
+        "நாளை மாலை வாருங்கள்",
+    ],
+)
+def test_a_delivery_time_is_not_part_of_the_street(tail):
+    parts = parse_address(f"Flat 302, Shanti Apartments, near SBI ATM, 411021. {tail}", "address")
+    assert (parts.line1, parts.landmark) == ("Flat 302, Shanti Apartments", "SBI ATM")
+    street = "14, Sunday Market Road, Evening Star Building"
+    assert parse_address(street, "line1").line1 == street
+
+
 def test_a_phone_number_is_not_a_pincode():
     assert parse_address("call me on 98765 43210", "address").pincode is None
 

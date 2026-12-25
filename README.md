@@ -2,7 +2,7 @@
 
 An AI agent that contacts customers after a failed delivery, fixes the problem in their language and updates the transport system (TMS).
 
-**Status:** Phases 0 to 3 complete: setup, [discovery note](docs/discovery.md), TMS integration and the conversation agent. See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) and [TMS notes](docs/tms-notes.md).
+**Status:** Phases 0 to 4 complete: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, and write-back with a timeline per shipment. See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) and [TMS notes](docs/tms-notes.md).
 
 ## Run it
 You need Docker.
@@ -11,7 +11,7 @@ You need Docker.
 docker compose up --build
 ```
 
-- App: http://localhost:8010. Start a demo chat there and reply as the customer.
+- App: http://localhost:8010. Start a demo chat there and reply as the customer. "What happened" shows every step behind it.
 - Fake TMS: http://localhost:9010 (returns a random 500 on about 5% of calls)
 
 The app loads 2,000 failed deliveries in the background. It takes about 2 minutes, because it respects the TMS rate limit.

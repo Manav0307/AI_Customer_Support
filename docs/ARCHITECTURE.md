@@ -56,14 +56,24 @@ collecting -> confirming -> writing -> resolved
 
 ## Safe write flow
 1. In one database transaction, save the action, its data and a fixed Idempotency-Key.
-2. Send the request through the limiter.
-3. **Success:** check that the response is for this shipment, then store the result.
-4. **Timeout, 429 or 5xx:** retry with the same key.
-5. **Result still unknown:** read the shipment and compare it with the intent. If that fails too, the worker tries again later.
-6. **Invalid request:** stop and ask for a correction or a human.
-7. **Restart:** load unfinished writes and continue from step 4.
+2. Read the shipment. If the desk or courier has already closed it, stop and pass the chat to a person. If it already has this exact change, finish without sending.
+3. Send the request through the limiter.
+4. **Success:** check that the response is for this shipment, then store the result.
+5. **Timeout, 429 or 5xx:** retry with the same key.
+6. **Result still unknown:** read the shipment and compare it with the intent. If that fails too, the worker tries again later.
+7. **Invalid request:** stop and ask for a correction or a human.
+8. **Restart:** load unfinished writes and continue from step 2.
+
+A change made by someone else between steps 2 and 3 can still be overwritten, because the TMS has no conditional write. That gap is normally under a second, or up to a minute when the rate limit is used up. When one yes covers two changes, only the first reads the shipment.
 
 A unique database rule allows one active re-attempt per NDR. A lost response therefore cannot create a second one.
+
+## Shipment timeline
+- Each step adds one row to `events`, in the same transaction as the change it describes.
+- The database refuses updates and deletes on that table.
+- Events point to messages, proposals and writes, so private text is stored in one place.
+- It answers "why was this booked?": the customer's words, what we understood and who read it (rules or which AI model), our exact proposal, their yes, the request sent, every failed try, and the TMS result.
+- Demo chats show it under "What happened". The operations console (Phase 6) shows it for real shipments, behind a login.
 
 ## AI contract
 - **Input:** the masked latest message and our last question.
@@ -92,6 +102,7 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - `GET /api/conversations`, `GET /api/shipments/{awb}/timeline`, `GET /api/metrics`: console data
 - `POST /api/conversations/{id}/takeover`, `/handback`, `/messages`: human actions
 - `GET /api/stream`: live console updates
+- `GET /api/demo/timeline/{token}`: a demo chat's timeline; never for real customers
 - `GET /health`: service check
 
 The eval endpoints follow the brief exactly and work only when `EVAL_HOOKS_ENABLED=true`. Supplied keys are encrypted and never logged. Starting the same open shipment again returns its existing conversation.

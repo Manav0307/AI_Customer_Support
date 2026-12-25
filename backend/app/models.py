@@ -174,6 +174,22 @@ class OptOut(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Event(Base):
+    """One step in a shipment's history. The database refuses changes and deletes."""
+
+    __tablename__ = "events"
+    __table_args__ = (Index("ix_events_ndr", "ndr_pk", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ndr_pk: Mapped[int] = mapped_column(ForeignKey("ndrs.id"))
+    kind: Mapped[str]
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # The real time of the step, not the start of its transaction
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class AiCall(Base):
     """One AI request, for cost and quality reports. Holds no message text."""
 
