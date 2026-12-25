@@ -67,6 +67,11 @@ class TmsClient:
             return {"pincode": pincode, "valid": False, "serviceable": False}
         return await self._request("GET", f"/v1/pincodes/{pincode}")
 
+    async def create_test_ndr(self, reason: str, language: str | None, name: str) -> dict[str, Any]:
+        """Sandbox only. A retry may create a spare NDR, which does no harm."""
+        body = {"reason_code": reason, "language": language, "customer_name": name}
+        return await self._request("POST", "/v1/sandbox/ndr", json=body)
+
     async def write(
         self, awb: str, action: str, payload: dict[str, Any], *, idempotency_key: str
     ) -> dict[str, Any]:

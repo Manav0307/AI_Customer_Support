@@ -8,6 +8,8 @@ from collections.abc import Awaitable, Callable
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.agent.service import Agent
+from app.config import get_settings
 from app.tms.client import TmsClient
 from app.tms.ingest import Sessions, load_all, load_newest
 from app.tms.registry import TmsRegistry
@@ -18,6 +20,7 @@ log = logging.getLogger(__name__)
 POLL_SECONDS = 60
 FULL_LOAD_SECONDS = 3600
 WRITE_SECONDS = 5
+NUDGE_SECONDS = 15
 LOCK_ID = 727001  # any fixed number; marks "this process runs the worker"
 
 
@@ -27,6 +30,7 @@ async def run_worker(
     registry: TmsRegistry,
     poll: TmsClient | None,
     tenant: int,
+    agent: Agent | None = None,
 ) -> None:
     """Run until cancelled. During a deployment two copies exist; only one works."""
     while True:
@@ -40,6 +44,13 @@ async def run_worker(
                         tasks.create_task(
                             _every(WRITE_SECONDS, lambda: resume_writes(sessions, registry))
                         )
+                        if agent:
+                            tasks.create_task(_every(WRITE_SECONDS, agent.finish_waiting_proposals))
+                            tasks.create_task(_every(NUDGE_SECONDS, agent.nudge_silent))
+                            if poll and get_settings().outreach_enabled:
+                                tasks.create_task(
+                                    _every(WRITE_SECONDS, lambda: agent.start_outreach(tenant))
+                                )
                         if poll:
                             poller = Poller(sessions, poll, tenant)
                             tasks.create_task(_every(POLL_SECONDS, poller.run_once))

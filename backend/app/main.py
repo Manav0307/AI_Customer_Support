@@ -6,12 +6,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import webhooks
+from app import chat, eval_hooks, webhooks
+from app.agent.llm import Reader, build_models
+from app.agent.service import Agent
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.tms.registry import TmsRegistry, get_or_create_tenant
@@ -27,8 +30,17 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     async with httpx.AsyncClient(base_url=settings.tms_base_url, timeout=30) as http:
+        app.state.http = http
         app.state.sessions = SessionLocal
         app.state.registry = TmsRegistry(http)
+        models = build_models(
+            settings.groq_api_key.get_secret_value(), settings.gemini_api_key.get_secret_value()
+        )
+        if not models:
+            log.warning("No AI key is set; unclear messages will go to a person")
+        app.state.agent = Agent(
+            SessionLocal, app.state.registry, Reader(http, models) if models else None
+        )
         app.state.poll_client = None
         app.state.poll_tenant_id = 0
 
@@ -49,6 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     app.state.registry,
                     app.state.poll_client,
                     app.state.poll_tenant_id,
+                    app.state.agent,
                 )
             )
         yield
@@ -61,6 +74,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Dellivery NDR rescue", lifespan=lifespan)
 app.include_router(webhooks.router)
+app.include_router(eval_hooks.router)
+app.include_router(chat.router)
 
 
 @app.get("/health")
@@ -73,6 +88,14 @@ async def health(response: Response) -> dict[str, str]:
         response.status_code = 503
         return {"status": "error", "database": "unavailable"}
     return {"status": "ok", "database": "ok"}
+
+
+@app.get("/c/{token}", include_in_schema=False)
+async def chat_page(token: str) -> FileResponse:
+    """Customer chat links open the React app, which reads the token from the URL."""
+    if not (STATIC_DIR / "index.html").is_file():
+        raise HTTPException(404)
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 # The Docker image contains the built React app. In development, Vite serves it.

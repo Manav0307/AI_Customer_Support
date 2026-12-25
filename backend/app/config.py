@@ -17,7 +17,18 @@ class Settings(BaseSettings):
     tms_base_url: str = "http://127.0.0.1:9010"
     tms_api_key: SecretStr = SecretStr("")
 
+    # AI is used only for messages our own rules cannot understand.
+    groq_api_key: SecretStr = SecretStr("")
+    gemini_api_key: SecretStr = SecretStr("")
+
+    # Start conversations for new failed deliveries that are at most this old.
+    outreach_enabled: bool = False
+    outreach_max_age_hours: int = 24
+    reminder_after_minutes: int = 60
+    handoff_after_minutes: int = 60
+
     worker_enabled: bool = True
+    demo_enabled: bool = False
     eval_hooks_enabled: bool = False
 
     @field_validator("database_url")

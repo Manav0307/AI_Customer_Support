@@ -19,8 +19,8 @@ One FastAPI service runs the API, the worker and the built React pages. Postgres
 ## Technology
 - **Backend:** Python, FastAPI, Pydantic, SQLAlchemy with Alembic, and httpx.
 - **Frontend:** React, TypeScript and Vite. Live updates use server-sent events.
-- **Database:** Postgres. It also holds the job queue, so Redis is not needed.
-- **AI:** a small provider interface. The provider is not chosen yet; it is set in configuration.
+- **Database:** Postgres. Due reminders and retries are columns there, so Redis is not needed.
+- **AI:** Qwen 3.8 27B on Groq, then GPT-OSS 120B on Groq, then Gemini 3.5 Flash-Lite. All free. The comparison is in [ai-models.md](ai-models.md).
 - **Tests:** pytest, the fake TMS and Playwright for main console flows.
 
 ## Why we need our own database
@@ -29,26 +29,26 @@ The TMS stores shipments and delivery updates. It does not store our chats, conf
 ## Components
 - **Ingestion:** saves each NDR once from polling or webhooks. New NDRs appear on the last page, so a normal poll reads one or two pages, with a full load every hour.
 - **Orchestrator:** owns conversation state and handles one message at a time per chat.
-- **Understanding:** rules for STOP, yes/no, dates, slots and pincodes, then AI for unclear masked text.
+- **Understanding:** rules for STOP, yes/no, dates, slots and pincodes, then AI for masked text that the rules understand only partly or not at all.
 - **Policy:** checks dates, serviceability, brand permissions and opt-outs. Only this code approves a write.
 - **TMS gateway:** the only route to the TMS, with one limiter per key. At most 29 calls in any 60 seconds, of which polling may use 20.
 - **Send gate:** the only route to customers. It checks opt-out, takeover and forbidden promises.
-- **Worker:** takes jobs from Postgres, retries writes, sends reminders and recovers after a crash.
+- **Worker:** finds due work in Postgres, retries writes, sends reminders and recovers after a crash.
 
 ## Conversation states
 ```text
-OPEN -> COLLECTING -> AWAITING_CONFIRMATION -> WRITING -> RESOLVED
+collecting -> confirming -> writing -> resolved
 ```
-- `COLLECTING` repeats until the details are complete and valid.
-- `AWAITING_CONFIRMATION` returns to `COLLECTING` if the customer changes something.
-- `WRITING` stays pending during a TMS outage; it never claims success.
-- Any state can move to `NEEDS_HUMAN`, `HUMAN_ACTIVE`, `CLOSED_POLITELY` or `OPTED_OUT`.
+- `collecting` repeats until the details are complete and valid.
+- `confirming` returns to `collecting` if the customer changes something.
+- `writing` stays pending during a TMS outage; it never claims success.
+- Any state can move to `needs_human`, `human_active`, `closed` or `opted_out`.
 
 ## Message flow
 1. Save the customer's message and lock that conversation.
 2. Check for STOP, then human takeover.
 3. Extract dates, slots and address details on our server.
-4. If still unclear and safe, send masked text to AI and validate its JSON.
+4. If something is still unclear and the message cannot contain an address, send masked text to AI and validate its JSON.
 5. Apply policy and create a numbered proposal.
 6. On a clear yes to that proposal, save the write intent.
 7. Send the TMS write, verify if uncertain, then tell the customer.
@@ -66,9 +66,9 @@ OPEN -> COLLECTING -> AWAITING_CONFIRMATION -> WRITING -> RESOLVED
 A unique database rule allows one active re-attempt per NDR. A lost response therefore cannot create a second one.
 
 ## AI contract
-- **Input:** masked latest message, failure reason, current question and language.
-- **Output:** intent, day, slot, language and confidence. Nothing else is accepted.
-- **Order:** rules, main model, backup model, clarifying question, human.
+- **Input:** the masked latest message and our last question.
+- **Output:** intent, day, slot and language. Nothing else is accepted.
+- **Order:** rules, three models in turn, a clarifying question (twice), then a human.
 - AI never receives keys or private data, calls the TMS, or writes customer replies.
 
 ## Database
@@ -80,14 +80,15 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - `tms_writes`: intent, unique key, attempts and result
 - `events`: append-only shipment timeline
 - `opt_outs`: hashed phone per tenant
-- `jobs`: reminders, retries and polling
-- `llm_usage`: model, tokens, time and cost
+- `ai_calls`: model, tokens and time, without message text
 - `users`: console login and role
 
 ## Main API
 - `POST /api/eval/conversations`: takes `awb` and `tms_api_key`; returns `conversation_id` and `messages`
 - `POST /api/eval/conversations/{id}/messages`: takes `text`; returns `messages` after any TMS write
 - `POST /api/webhooks/tms/{token}`: receives NDR signals; the secret token keeps strangers out
+- `GET /api/chat/{token}`, `POST /api/chat/{token}/messages`: customer web chat, through a signed link
+- `POST /api/demo/conversations`: creates a sandbox NDR and opens its chat; only when `DEMO_ENABLED=true`
 - `GET /api/conversations`, `GET /api/shipments/{awb}/timeline`, `GET /api/metrics`: console data
 - `POST /api/conversations/{id}/takeover`, `/handback`, `/messages`: human actions
 - `GET /api/stream`: live console updates
@@ -104,6 +105,6 @@ The eval endpoints follow the brief exactly and work only when `EVAL_HOOKS_ENABL
 
 ## Still to confirm
 - The webhook format, after the first deployment.
-- The actual AI limits, once the provider is chosen.
+- Slot hours. We assume morning starts at 9, afternoon at 12 and evening at 17.
 
 TMS behaviour measured in Phase 0 is in [tms-notes.md](tms-notes.md).

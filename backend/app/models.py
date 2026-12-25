@@ -48,7 +48,7 @@ class Ndr(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-    tenant: Mapped[Tenant] = relationship()
+    tenant: Mapped[Tenant] = relationship(lazy="joined", innerjoin=True)
 
 
 class TmsWrite(Base):
@@ -90,3 +90,99 @@ class TmsWrite(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     ndr: Mapped[Ndr] = relationship()
+
+
+class Conversation(Base):
+    """One chat about one failed delivery."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        Index(
+            "ix_conversations_nudge",
+            "nudge_at",
+            postgresql_where=text("nudge_at IS NOT NULL"),
+        ),
+    )
+
+    # A random id, because eval clients use it in URLs.
+    id: Mapped[str] = mapped_column(primary_key=True)
+    ndr_pk: Mapped[int] = mapped_column(ForeignKey("ndrs.id"), unique=True)
+    source: Mapped[str]  # outreach, eval, demo
+    language: Mapped[str]
+    # collecting, confirming, writing, resolved, closed, needs_human, human_active, opted_out
+    state: Mapped[str] = mapped_column(default="collecting")
+    question: Mapped[str] = mapped_column(default="slot")  # what we asked last
+    # Address parts, day and slot collected so far
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    unclear_count: Mapped[int] = mapped_column(default=0)
+    outcome: Mapped[str | None]  # reattempt, address_update, prepaid, rto, opt_out, ...
+    handoff_reason: Mapped[str | None]
+    reminded: Mapped[bool] = mapped_column(default=False)
+    # When to remind the customer, or hand over if we already did
+    nudge_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    ndr: Mapped[Ndr] = relationship(lazy="joined", innerjoin=True)
+
+
+class ChatMessage(Base):
+    __tablename__ = "messages"
+    __table_args__ = (Index("ix_messages_conversation", "conversation_id", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"))
+    sender: Mapped[str]  # customer, agent, human
+    text: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Proposal(Base):
+    """Exactly what we asked the customer to confirm."""
+
+    __tablename__ = "proposals"
+    __table_args__ = (
+        Index(
+            "uq_proposals_one_open",
+            "conversation_id",
+            unique=True,
+            postgresql_where=text("status IN ('open', 'confirmed')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"))
+    actions: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(default="open")  # open, replaced, confirmed, done
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OptOut(Base):
+    """A customer who must not be messaged again. The phone is stored as a fingerprint."""
+
+    __tablename__ = "opt_outs"
+    __table_args__ = (UniqueConstraint("ndr_pk"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"))
+    phone_fingerprint: Mapped[str] = mapped_column(index=True)
+    ndr_pk: Mapped[int] = mapped_column(ForeignKey("ndrs.id"))
+    # Fresh sandbox shipments all share one phone. Only real outreach blocks the phone;
+    # eval and demo chats block their own shipment.
+    blocks_phone: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AiCall(Base):
+    """One AI request, for cost and quality reports. Holds no message text."""
+
+    __tablename__ = "ai_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
+    model: Mapped[str]
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    milliseconds: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

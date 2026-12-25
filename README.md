@@ -2,7 +2,7 @@
 
 An AI agent that contacts customers after a failed delivery, fixes the problem in their language and updates the transport system (TMS).
 
-**Status:** Phases 0 to 2 complete: setup, [discovery note](docs/discovery.md) and TMS integration. See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md) and [TMS notes](docs/tms-notes.md).
+**Status:** Phases 0 to 3 complete: setup, [discovery note](docs/discovery.md), TMS integration and the conversation agent. See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) and [TMS notes](docs/tms-notes.md).
 
 ## Run it
 You need Docker.
@@ -11,12 +11,20 @@ You need Docker.
 docker compose up --build
 ```
 
-- App: http://localhost:8010
+- App: http://localhost:8010. Start a demo chat there and reply as the customer.
 - Fake TMS: http://localhost:9010 (returns a random 500 on about 5% of calls)
 
 The app loads 2,000 failed deliveries in the background. It takes about 2 minutes, because it respects the TMS rate limit.
 
-This uses the fake TMS, so it needs no keys.
+This uses the fake TMS, so it needs no keys. Without `GROQ_API_KEY` or `GEMINI_API_KEY` in `.env`, the agent still works, but passes unclear messages to a person.
+
+## Test endpoints
+With `EVAL_HOOKS_ENABLED=true`:
+
+```
+curl -X POST localhost:8010/api/eval/conversations -H "Content-Type: application/json" -d '{"awb": "...", "tms_api_key": "tms_dev"}'
+curl -X POST localhost:8010/api/eval/conversations/ID/messages -H "Content-Type: application/json" -d '{"text": "tomorrow evening"}'
+```
 
 ## Develop
 You need Python 3.13 and Node 22.

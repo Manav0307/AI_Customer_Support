@@ -36,3 +36,15 @@ def webhook_token() -> str:
 
 def is_webhook_token(value: str) -> bool:
     return hmac.compare_digest(value.encode(), webhook_token().encode())
+
+
+def chat_token(conversation_id: str) -> str:
+    """An unguessable link for one customer's chat."""
+    signature = hmac.new(_derive("chat"), conversation_id.encode(), hashlib.sha256).hexdigest()
+    return f"{conversation_id}.{signature[:32]}"
+
+
+def read_chat_token(token: str) -> str | None:
+    conversation_id = token.split(".")[0]
+    valid = hmac.compare_digest(token.encode(), chat_token(conversation_id).encode())
+    return conversation_id if valid else None

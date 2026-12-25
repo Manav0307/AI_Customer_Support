@@ -5,10 +5,10 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models import Ndr, TmsWrite
 from app.tms.client import TmsClient, TmsError, TmsRejected, TmsUnavailable
@@ -100,7 +100,7 @@ async def due_writes(sessions: Sessions, limit: int = 20) -> list[int]:
     async with sessions() as session:
         ids = await session.scalars(
             select(TmsWrite.id)
-            .where(_is_free(), TmsWrite.next_attempt_at <= func.now())
+            .where(_is_free(), TmsWrite.next_attempt_at <= func.now(), ~_must_wait())
             .order_by(TmsWrite.next_attempt_at)
             .limit(limit)
         )
@@ -113,11 +113,19 @@ def _is_free():
     )
 
 
+def _must_wait():
+    """The TMS refuses every write after an opt-out, so an opt-out goes last."""
+    earlier = aliased(TmsWrite)
+    return (TmsWrite.action == "opt-out") & exists().where(
+        earlier.ndr_pk == TmsWrite.ndr_pk, earlier.status == "pending", earlier.id < TmsWrite.id
+    )
+
+
 async def _claim(sessions: Sessions, write_id: int) -> TmsWrite | None:
     async with sessions.begin() as session:
         claimed = await session.scalar(
             update(TmsWrite)
-            .where(TmsWrite.id == write_id, _is_free())
+            .where(TmsWrite.id == write_id, _is_free(), ~_must_wait())
             .values(lease_until=func.now() + LEASE, attempts=TmsWrite.attempts + 1)
             .returning(TmsWrite.id)
         )

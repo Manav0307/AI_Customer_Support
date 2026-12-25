@@ -19,7 +19,6 @@ from alembic.config import Config  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
-from sqlalchemy.pool import NullPool  # noqa: E402
 
 from app.db import Base  # noqa: E402
 from app.models import Tenant  # noqa: E402
@@ -66,7 +65,7 @@ def database() -> str:
 
 @pytest.fixture
 async def engine(database: str):
-    engine = create_async_engine(database, poolclass=NullPool)
+    engine = create_async_engine(database, pool_size=10)
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))

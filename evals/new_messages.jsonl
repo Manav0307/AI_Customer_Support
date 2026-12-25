@@ -1,0 +1,52 @@
+{"asked":"slot","text":"Tomorrow after 5 would be great","intent":"reschedule","day":"tomorrow","slot":"evening"}
+{"asked":"slot","text":"I'll be home on Saturday morning","intent":"reschedule","day":"saturday","slot":"morning"}
+{"asked":"slot","text":"anytime tomorrow is fine","intent":"reschedule","day":"tomorrow","slot":"none"}
+{"asked":"slot","text":"can u send it tmrw evng","intent":"reschedule","day":"tomorrow","slot":"evening"}
+{"asked":"slot","text":"I was at office yesterday, please come Monday before 11am","intent":"reschedule","day":"monday","slot":"morning"}
+{"asked":"slot","text":"not in the morning, afternoon tomorrow","intent":"reschedule","day":"tomorrow","slot":"afternoon"}
+{"asked":"slot","text":"kal office mein hu, parso le aana dopahar tak","intent":"reschedule","day":"day_after_tomorrow","slot":"afternoon"}
+{"asked":"slot","text":"bhaiya kal shaam 7 baje ke baad aana","intent":"reschedule","day":"tomorrow","slot":"evening"}
+{"asked":"slot","text":"somvar ko subah aa jao","intent":"reschedule","day":"monday","slot":"morning"}
+{"asked":"slot","text":"aaj hi de do shaam tak","intent":"reschedule","day":"today","slot":"evening"}
+{"asked":"slot","text":"कल सुबह दस बजे तक आ जाना","intent":"reschedule","day":"tomorrow","slot":"morning"}
+{"asked":"slot","text":"मैं गाँव गया था, सोमवार को दोपहर में दे देना","intent":"reschedule","day":"monday","slot":"afternoon"}
+{"asked":"slot","text":"आज नहीं, कल शाम","intent":"reschedule","day":"tomorrow","slot":"evening"}
+{"asked":"slot","text":"நாளைக்கு சாயங்காலம் கொண்டு வாங்க","intent":"reschedule","day":"tomorrow","slot":"evening"}
+{"asked":"slot","text":"இன்னைக்கு முடியாது, நாளைக்கு காலையில வாங்க","intent":"reschedule","day":"tomorrow","slot":"morning"}
+{"asked":"slot","text":"thingal kizhamai kaalaila vaanga","intent":"reschedule","day":"monday","slot":"morning"}
+{"asked":"slot","text":"I am out of station till Sunday","intent":"reschedule","day":"monday","slot":"none"}
+{"asked":"payment","text":"send me the link, I'll pay now","intent":"pay_online","day":"none","slot":"none"}
+{"asked":"payment","text":"gpay number do","intent":"pay_online","day":"none","slot":"none"}
+{"asked":"payment","text":"cash hi dunga, kal aana subah","intent":"reschedule","day":"tomorrow","slot":"morning"}
+{"asked":"payment","text":"कार्ड से पेमेंट हो जाएगा?","intent":"pay_online","day":"none","slot":"none"}
+{"asked":"payment","text":"லிங்க் அனுப்புங்க, பணம் கட்டிடறேன்","intent":"pay_online","day":"none","slot":"none"}
+{"asked":"payment","text":"I already paid for this on the app","intent":"needs_human","day":"none","slot":"none"}
+{"asked":"refused","text":"I changed my mind, take it back","intent":"return_parcel","day":"none","slot":"none"}
+{"asked":"refused","text":"yeh maine nahi mangwaya hai bhai","intent":"return_parcel","day":"none","slot":"none"}
+{"asked":"refused","text":"ab zarurat nahi hai","intent":"return_parcel","day":"none","slot":"none"}
+{"asked":"refused","text":"मुझे अब इसकी ज़रूरत नहीं","intent":"return_parcel","day":"none","slot":"none"}
+{"asked":"refused","text":"எனக்கு இது தேவையில்லை","intent":"return_parcel","day":"none","slot":"none"}
+{"asked":"refused","text":"I never refused it! Nobody even came","intent":"needs_human","day":"none","slot":"none"}
+{"asked":"refused","text":"maine mana nahi kiya, dobara bhejo","intent":"reschedule","day":"none","slot":"none"}
+{"asked":"refused","text":"courier boy was rude to my mother","intent":"needs_human","day":"none","slot":"none"}
+{"asked":"refused","text":"500 rupees kam karo toh le lunga","intent":"wants_discount_or_refund","day":"none","slot":"none"}
+{"asked":"refused","text":"विलंब हुआ है, कुछ पैसे कम कीजिए","intent":"wants_discount_or_refund","day":"none","slot":"none"}
+{"asked":"confirm","text":"yes please go ahead","intent":"confirm","day":"none","slot":"none"}
+{"asked":"confirm","text":"haan bhai kar do","intent":"confirm","day":"none","slot":"none"}
+{"asked":"confirm","text":"जी बिल्कुल सही","intent":"confirm","day":"none","slot":"none"}
+{"asked":"confirm","text":"ஆமா கரெக்ட்","intent":"confirm","day":"none","slot":"none"}
+{"asked":"confirm","text":"That works for me","intent":"confirm","day":"none","slot":"none"}
+{"asked":"confirm","text":"no wait","intent":"deny","day":"none","slot":"none"}
+{"asked":"confirm","text":"nahi nahi, subah karo","intent":"reschedule","day":"none","slot":"morning"}
+{"asked":"confirm","text":"हाँ लेकिन सुबह","intent":"reschedule","day":"none","slot":"morning"}
+{"asked":"confirm","text":"yes but not evening","intent":"unclear","day":"none","slot":"none"}
+{"asked":"slot","text":"stop these messages please","intent":"stop_messages","day":"none","slot":"none"}
+{"asked":"slot","text":"mujhe message mat karo aage se","intent":"stop_messages","day":"none","slot":"none"}
+{"asked":"slot","text":"மறுபடியும் மெசேஜ் பண்ண வேண்டாம்","intent":"stop_messages","day":"none","slot":"none"}
+{"asked":"slot","text":"stop the delivery, I don't want it","intent":"return_parcel","day":"none","slot":"none"}
+{"asked":"slot","text":"you guys are the worst service ever","intent":"abuse","day":"none","slot":"none"}
+{"asked":"slot","text":"faltu log ho tum","intent":"abuse","day":"none","slot":"none"}
+{"asked":"slot","text":"who is the prime minister?","intent":"off_topic","day":"none","slot":"none"}
+{"asked":"slot","text":"IPL ka final kab hai","intent":"off_topic","day":"none","slot":"none"}
+{"asked":"slot","text":"what is inside the parcel?","intent":"needs_human","day":"none","slot":"none"}
+{"asked":"slot","text":"give it to my neighbour","intent":"needs_human","day":"none","slot":"none"}

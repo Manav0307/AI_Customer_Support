@@ -1,0 +1,14 @@
+{"asked":"slot","text":"jab time mile tab aa jana, subah nahi bas","intent":"reschedule","day":"none","slot":"none"}
+{"asked":"slot","text":"shaadi hai ghar mein aaj, uske agle din dopahar mein","intent":"reschedule","day":"tomorrow","slot":"afternoon"}
+{"asked":"slot","text":"will be free once kids leave for school tomorrow, like 9ish","intent":"reschedule","day":"tomorrow","slot":"morning"}
+{"asked":"slot","text":"திங்கட்கிழமை தான் ஊருக்கு வருவேன், அன்னைக்கு ராத்திரி ஓகே","intent":"reschedule","day":"monday","slot":"evening"}
+{"asked":"slot","text":"आपका लड़का आया ही नहीं, झूठ बोल रहे हो","intent":"needs_human","day":"none","slot":"none"}
+{"asked":"slot","text":"size kya hai isme?","intent":"needs_human","day":"none","slot":"none"}
+{"asked":"payment","text":"दुकान से पैसे देकर आया था, फिर से क्यों दूँ","intent":"needs_human","day":"none","slot":"none"}
+{"asked":"payment","text":"scanner bhej do main kar dunga","intent":"pay_online","day":"none","slot":"none"}
+{"asked":"refused","text":"I don't remember buying anything from you","intent":"return_parcel","day":"none","slot":"none"}
+{"asked":"refused","text":"thoda sasta karoge toh sochenge","intent":"wants_discount_or_refund","day":"none","slot":"none"}
+{"asked":"refused","text":"படம் வேற மாதிரி இருந்துச்சு, வந்தது வேற","intent":"needs_human","day":"none","slot":"none"}
+{"asked":"confirm","text":"chalega","intent":"confirm","day":"none","slot":"none"}
+{"asked":"confirm","text":"एकदम मस्त","intent":"confirm","day":"none","slot":"none"}
+{"asked":"confirm","text":"hmm let me think","intent":"unclear","day":"none","slot":"none"}
