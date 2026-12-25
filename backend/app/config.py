@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     reminder_after_minutes: int = 60
     handoff_after_minutes: int = 60
 
+    # Opens the operations console. Empty means nobody can log in.
+    console_password: SecretStr = SecretStr("")
+
     worker_enabled: bool = True
     demo_enabled: bool = False
     eval_hooks_enabled: bool = False
@@ -44,6 +47,9 @@ class Settings(BaseSettings):
     def require_a_real_secret(self) -> "Settings":
         if self.environment != "local" and len(self.app_secret.get_secret_value()) < 32:
             raise ValueError("APP_SECRET must have at least 32 characters outside local use")
+        password = self.console_password.get_secret_value()
+        if self.environment != "local" and 0 < len(password) < 12:
+            raise ValueError("CONSOLE_PASSWORD must have at least 12 characters")
         return self
 
 

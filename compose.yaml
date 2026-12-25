@@ -29,6 +29,7 @@ services:
       TMS_API_KEY: tms_dev
       EVAL_HOOKS_ENABLED: "true"
       DEMO_ENABLED: "true"
+      CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:-local-console}
       # From .env. Without them, unclear messages go to a person.
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

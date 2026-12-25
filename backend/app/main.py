@@ -6,22 +6,24 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import chat, eval_hooks, webhooks
+from app import chat, desk, eval_hooks, webhooks
 from app.agent.llm import Reader, build_models
 from app.agent.service import Agent
 from app.config import get_settings
 from app.db import SessionLocal, engine
+from app.safety import protect_logs
 from app.tms.registry import TmsRegistry, get_or_create_tenant
 from app.worker import run_worker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
+protect_logs()
 log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -76,6 +78,21 @@ app = FastAPI(title="Dellivery NDR rescue", lifespan=lifespan)
 app.include_router(webhooks.router)
 app.include_router(eval_hooks.router)
 app.include_router(chat.router)
+app.include_router(desk.router)
+
+PAGE_POLICY = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next) -> Response:
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"  # chat links must not leak to other sites
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    if request.url.path not in ("/docs", "/redoc"):  # these load their scripts from elsewhere
+        response.headers["Content-Security-Policy"] = PAGE_POLICY
+    return response
 
 
 @app.get("/health")

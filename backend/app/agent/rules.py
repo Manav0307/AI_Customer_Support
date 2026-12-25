@@ -71,7 +71,7 @@ STOP_WORD = re.compile(
     r"(?:\s+(?:please|pls))?\W*"
 )
 STOP_MESSAGES = Phrases(
-    """stop messag*|stop msg*|stop sending|stop texting|stop contacting|stop whatsapp*
+    """stop messag*|stop msg*|stop calling|stop now|stop all|stop everything|stop sending|stop texting|stop contacting|stop whatsapp*
     dont message|dont msg|dont text|dont contact|do not message|do not contact|do not text
     never message|never text|never contact|unsubscribe|opt me out|remove my number
     stop bhejna|message band kar*|msg band kar*|message mat|msg mat|bhejna band kar*
@@ -79,6 +79,7 @@ STOP_MESSAGES = Phrases(
     मैसेज ना करें|செய்தி அனுப்ப வேண்டாம்|செய்தி அனுப்பாதீர்கள்|மெசேஜ் அனுப்ப வேண்டாம்
     மெசேஜ் அனுப்பாதீர்கள்|மெசேஜ் பண்ணாதீங்க|message pannadheenga|message panna vendam"""
 )
+NOT_STOP = Phrases("dont stop|do not stop|why did you stop|never stop")
 MESSAGE_WORD = {"message", "messages", "msg", "msgs", "sms", "मैसेज", "संदेश", "மெசேஜ்", "செய்தி"}
 NO_MORE = {"stop", "mat", "मत", "vendam", "வேண்டாம்"}
 HUMAN = Phrases(
@@ -305,7 +306,8 @@ def read_message(text: str, today: date) -> Message:
     plain = clean(text)
     tokens = words(plain)
     m = Message(language=detect_language(text), tokens=tokens)
-    if STOP_WORD.fullmatch(plain) or STOP_MESSAGES.found(tokens) or _no_more_messages(tokens):
+    asks_to_stop = STOP_MESSAGES.found(tokens) or _no_more_messages(tokens)
+    if STOP_WORD.fullmatch(plain) or (asks_to_stop and not NOT_STOP.found(tokens)):
         m.stop = True
         return m
 

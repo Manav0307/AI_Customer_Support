@@ -2,7 +2,7 @@
 
 An AI agent that contacts customers after a failed delivery, fixes the problem in their language and updates the transport system (TMS).
 
-**Status:** Phases 0 to 4 complete: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, and write-back with a timeline per shipment. See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) and [TMS notes](docs/tms-notes.md).
+**Status:** Phases 0 to 5 complete: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, write-back with a timeline per shipment, and [safety](docs/safety.md). See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) and [TMS notes](docs/tms-notes.md).
 
 ## Run it
 You need Docker.

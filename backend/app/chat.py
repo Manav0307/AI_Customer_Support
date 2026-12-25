@@ -8,12 +8,15 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.models import ChatMessage, Conversation, Ndr
+from app.safety import Throttle
 from app.security import chat_token, read_chat_token
 from app.timeline import Entry, read_timeline
 from app.tms.client import TmsError
 from app.tms.ingest import save_ndrs
 
 router = APIRouter(prefix="/api")
+# Anyone may open the demo, and each new chat uses the TMS rate limit.
+new_demos = Throttle(limit=6, seconds=60)
 
 
 class ChatText(BaseModel):
@@ -94,6 +97,8 @@ async def start_demo(body: DemoRequest, request: Request) -> dict[str, str]:
     state = request.app.state
     if not get_settings().demo_enabled or state.poll_client is None:
         raise HTTPException(404)
+    if not new_demos.allow():
+        raise HTTPException(429, "Too many new chats. Please try again in a minute.")
     try:
         event = await state.poll_client.create_test_ndr(body.reason, body.language, body.name)
     except TmsError:

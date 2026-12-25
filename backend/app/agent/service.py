@@ -23,6 +23,7 @@ from app.agent.rules import Message, detect_language, read_message
 from app.agent.templates import date_name, say, slot_name
 from app.config import get_settings
 from app.models import AiCall, ChatMessage, Conversation, Ndr, OptOut, Proposal, TmsWrite
+from app.safety import makes_promise
 from app.security import fingerprint
 from app.timeline import record
 from app.tms.client import TmsClient, TmsError, TmsRejected, TmsUnavailable
@@ -36,6 +37,7 @@ ENDED = ("resolved", "closed")
 WITH_HUMAN = ("needs_human", "human_active")
 MAX_UNCLEAR = 2
 MAX_BAD_PINCODES = 3
+MAX_AI_CALLS = 8  # in one chat, so nobody can use up the daily free quota
 MIN_LINE1 = 5  # the TMS refuses shorter ones
 OUTCOMES = {
     "reattempt": "reattempt",
@@ -296,6 +298,11 @@ class Turn:
         self._notes = []
         if not text or await _is_blocked(self._session, self._ndr, self._chat.source):
             return
+        if makes_promise(text):
+            # Our own wording never does this, so it came from a typed address or a name.
+            log.error("Stopped a message with a promise in conversation %s", self._chat.id)
+            await self._to_human("promise_blocked")
+            return
         await self.save_message("agent", text)
         self.replies.append(text)
         self._schedule_nudge()
@@ -349,6 +356,8 @@ class Turn:
 
     async def nudge(self) -> None:
         chat = self._chat
+        if await self._stopped_elsewhere():
+            return
         if chat.reminded:
             chat.outcome = chat.outcome or "no_reply"
             await self._to_human("no_reply", tell=False)
@@ -359,6 +368,17 @@ class Turn:
         question = self._describe(proposal.actions) if proposal else self._question_text()
         await self.send(self._say("reminder", brand=self._ndr.brand), question)
 
+    async def _stopped_elsewhere(self) -> bool:
+        """The customer sent STOP in a chat about another parcel, so this one ends too."""
+        if not await _is_blocked(self._session, self._ndr, self._chat.source):
+            return False
+        await self._replace_open_proposal()
+        self._chat.state = "opted_out"
+        self._chat.nudge_at = None
+        self._chat.outcome = self._chat.outcome or "opt_out"
+        await self._record("opted_out")
+        return True
+
     # Understanding
 
     async def handle(self, text: str) -> None:
@@ -368,7 +388,7 @@ class Turn:
         if language := detect_language(text):
             chat.language = language
 
-        if chat.state == "opted_out":
+        if chat.state == "opted_out" or await self._stopped_elsewhere():
             return
         if message.stop:
             await self._record_understood(message)
@@ -439,9 +459,13 @@ class Turn:
         reader, ndr = self._agent._reader, self._ndr
         if reader is None or may_contain_address(text, self._chat.question):
             return
-        masked = mask(
-            text, ndr.customer_name, ndr.address.get("line1", ""), ndr.address.get("landmark", "")
+        used = await self._session.scalar(
+            select(func.count()).where(AiCall.conversation_id == self._chat.id)
         )
+        if used >= MAX_AI_CALLS:
+            return
+        on_file = [str(ndr.address.get(k) or "") for k in ("line1", "landmark", "city")]
+        masked = mask(text, ndr.customer_name, *on_file)
         question = QUESTION_FOR_AI.get(self._chat.question, QUESTION_FOR_AI["slot"])
         reading, usage = await reader.read(masked, question)
         if usage:

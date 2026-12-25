@@ -32,7 +32,7 @@ The TMS stores shipments and delivery updates. It does not store our chats, conf
 - **Understanding:** rules for STOP, yes/no, dates, slots and pincodes, then AI for masked text that the rules understand only partly or not at all.
 - **Policy:** checks dates, serviceability, brand permissions and opt-outs. Only this code approves a write.
 - **TMS gateway:** the only route to the TMS, with one limiter per key. At most 29 calls in any 60 seconds, of which polling may use 20.
-- **Send gate:** the only route to customers. It checks opt-out, takeover and forbidden promises.
+- **Send gate:** the only route to customers. It checks opt-out and forbidden promises. Details are in [safety.md](safety.md).
 - **Worker:** finds due work in Postgres, retries writes, sends reminders and recovers after a crash.
 
 ## Conversation states
@@ -91,7 +91,6 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - `events`: append-only shipment timeline
 - `opt_outs`: hashed phone per tenant
 - `ai_calls`: model, tokens and time, without message text
-- `users`: console login and role
 
 ## Main API
 - `POST /api/eval/conversations`: takes `awb` and `tms_api_key`; returns `conversation_id` and `messages`
@@ -101,6 +100,7 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - `POST /api/demo/conversations`: creates a sandbox NDR and opens its chat; only when `DEMO_ENABLED=true`
 - `GET /api/conversations`, `GET /api/shipments/{awb}/timeline`, `GET /api/metrics`: console data
 - `POST /api/conversations/{id}/takeover`, `/handback`, `/messages`: human actions
+- `POST /api/login`, `POST /api/logout`, `GET /api/me`: console login
 - `GET /api/stream`: live console updates
 - `GET /api/demo/timeline/{token}`: a demo chat's timeline; never for real customers
 - `GET /health`: service check

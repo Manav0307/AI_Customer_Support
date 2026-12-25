@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import time
 
 from cryptography.fernet import Fernet
 
@@ -48,3 +49,28 @@ def read_chat_token(token: str) -> str | None:
     conversation_id = token.split(".")[0]
     valid = hmac.compare_digest(token.encode(), chat_token(conversation_id).encode())
     return conversation_id if valid else None
+
+
+SESSION_HOURS = 12
+
+
+def _session_signature(content: str) -> str:
+    # The password is part of it, so changing the password logs everyone out.
+    password = get_settings().console_password.get_secret_value()
+    message = f"{content}|{password}".encode()
+    return hmac.new(_derive("session"), message, hashlib.sha256).hexdigest()
+
+
+def session_token(name: str) -> str:
+    """Proof that this person logged in. The browser stores it as a cookie."""
+    expires = int(time.time()) + SESSION_HOURS * 3600
+    content = f"{expires}|{name}".encode().hex()
+    return f"{content}.{_session_signature(content)}"
+
+
+def read_session(token: str) -> str | None:
+    content, _, signature = token.partition(".")
+    if not hmac.compare_digest(signature.encode(), _session_signature(content).encode()):
+        return None
+    expires, name = bytes.fromhex(content).decode().split("|", 1)
+    return name if int(expires) > time.time() else None
