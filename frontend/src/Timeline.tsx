@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
-type Entry = { at: string; actor: string; kind: string; title: string; detail: string };
+export type Entry = { at: string; actor: string; kind: string; title: string; detail: string };
 
 const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", second: "2-digit" });
 const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
@@ -22,6 +22,10 @@ export function Timeline({ url, refresh }: { url: string; refresh: unknown }) {
 
   if (error) return <p className="error" role="alert">{error}</p>;
   if (!entries) return <p role="status">Loading…</p>;
+  return <Steps entries={entries} />;
+}
+
+export function Steps({ entries }: { entries: Entry[] }) {
   return (
     <ol className="timeline">
       {entries.map((e, i) => (

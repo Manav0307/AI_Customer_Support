@@ -14,7 +14,7 @@ Every log line, including error traces, is cleaned before it is written: phones,
 ## Promises
 - Replies come from approved wording. A test checks that none of it offers a refund or discount.
 - A second check runs on every message before it is sent. If a customer types "refund approved" inside an address, we do not repeat it; a person takes over.
-- The console will apply the same check to messages typed by the desk (Phase 6).
+- The console refuses a message from the desk that offers a refund or discount.
 
 ## STOP
 - It works at any moment, in all four languages. We confirm once, then send nothing more.
@@ -25,6 +25,6 @@ Every log line, including error traces, is cleaned before it is written: phones,
 
 ## Access
 - Customer chats open only through a signed link.
-- The console uses one shared password plus the person's name, which the timeline will record from Phase 6. Sessions last 12 hours, and changing the password logs everyone out. Failed and successful logins share a limit of 10 a minute.
+- The console uses one shared password plus the person's name, which the timeline records for every action. Phone numbers are hidden until someone asks, and the timeline records who did. Sessions last 12 hours, and changing the password logs everyone out. Failed and successful logins share a limit of 10 a minute.
 - A real launch needs a personal account per person.
 - TMS keys are encrypted in the database.

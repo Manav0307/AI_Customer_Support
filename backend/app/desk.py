@@ -1,4 +1,4 @@
-"""The operations desk's private API. Everything here except the login needs a login."""
+"""Login for the operations console."""
 
 import hmac
 from typing import Annotated
@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field, SecretStr
 from app.config import get_settings
 from app.safety import Throttle
 from app.security import SESSION_HOURS, read_session, session_token
-from app.timeline import Entry, read_timeline
 
 COOKIE = "desk"
 router = APIRouter(prefix="/api")
@@ -64,12 +63,3 @@ async def logout(response: Response) -> dict[str, bool]:
 @router.get("/me")
 async def me(user: DeskUser) -> dict[str, str]:
     return {"name": user}
-
-
-@router.get("/shipments/{awb}/timeline")
-async def timeline(awb: str, request: Request, _: DeskUser) -> list[Entry]:
-    async with request.app.state.sessions() as session:
-        entries = await read_timeline(session, request.app.state.poll_tenant_id, awb)
-    if not entries:
-        raise HTTPException(404, "No such shipment")
-    return entries

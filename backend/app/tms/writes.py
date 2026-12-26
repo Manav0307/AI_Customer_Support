@@ -24,6 +24,7 @@ LEASE = timedelta(minutes=5)
 MAX_RETRY_DELAY = 300
 # The TMS keeps this status until the shipment gets a new slot or is returned.
 OPEN_STATUS = "NDR"
+CLOSING = ("reattempt", "rto")  # these close the NDR
 
 
 class ConflictingWrite(Exception):
@@ -38,12 +39,28 @@ class ConflictingWrite(Exception):
 
 
 async def plan_write(
-    session: AsyncSession, ndr: Ndr, action: str, payload: dict[str, Any], *, request_id: str
+    session: AsyncSession,
+    ndr: Ndr,
+    action: str,
+    payload: dict[str, Any],
+    *,
+    request_id: str,
+    after_id: int | None = None,
 ) -> TmsWrite:
     """Save the intent. The caller commits it together with its own changes.
 
-    Asking again with the same request_id returns the same write.
+    Asking again with the same request_id returns the same write. `after_id` names our own
+    earlier booking when a team member changes it; a new slot or a return replaces it.
     """
+    same = select(TmsWrite).where(TmsWrite.request_id == request_id)
+    if existing := await session.scalar(same):
+        return existing
+    if after_id and action in CLOSING:
+        await session.execute(
+            update(TmsWrite)
+            .where(TmsWrite.id == after_id, TmsWrite.status == "succeeded")
+            .values(status="replaced")
+        )
     await session.execute(
         insert(TmsWrite)
         .values(
@@ -52,17 +69,19 @@ async def plan_write(
             payload=payload,
             request_id=request_id,
             idempotency_key=str(uuid.uuid4()),
+            after_id=after_id,
             status="pending",
             attempts=0,
         )
         .on_conflict_do_nothing()
     )
-    same = await session.scalar(select(TmsWrite).where(TmsWrite.request_id == request_id))
-    if same:
-        return same
+    if created := await session.scalar(same):
+        return created
     existing = await session.scalar(
         select(TmsWrite).where(
-            TmsWrite.ndr_pk == ndr.id, TmsWrite.action == action, TmsWrite.status != "rejected"
+            TmsWrite.ndr_pk == ndr.id,
+            TmsWrite.action == action,
+            TmsWrite.status.not_in(("rejected", "replaced")),
         )
     )
     if existing is None:
@@ -96,7 +115,7 @@ async def send_write(
             if write.action != "address" and is_applied(write.action, write.payload, shipment):
                 how = "found" if write.attempts > 1 else "already_there"
                 return await _succeed(sessions, write_id, shipment, how, problems)
-            if shipment.get("status") != OPEN_STATUS:
+            if not await _is_as_expected(sessions, write, shipment):
                 log.warning("%s for %s stopped: the shipment has changed", write.action, awb)
                 return await _reject(
                     sessions,
@@ -124,6 +143,15 @@ async def send_write(
             return await _retry_later(sessions, write, problems)
         return await _succeed(sessions, write_id, response, "found", problems)
     return await _succeed(sessions, write_id, response, "response", problems)
+
+
+async def _is_as_expected(sessions: Sessions, write: TmsWrite, shipment: dict[str, Any]) -> bool:
+    """Open, or still showing exactly the booking that this write was told to change."""
+    if write.after_id is None:
+        return shipment.get("status") == OPEN_STATUS
+    async with sessions() as session:
+        booking = await session.get_one(TmsWrite, write.after_id)
+    return is_applied(booking.action, booking.payload, shipment)
 
 
 async def due_writes(sessions: Sessions, limit: int = 20) -> list[int]:
@@ -206,6 +234,18 @@ async def _update(
             .values(lease_until=None, **values)
             .returning(TmsWrite.ndr_pk)
         )
+        if ndr_pk is not None and values.get("status") == "rejected":
+            # The earlier booking still stands, because nothing replaced it.
+            await session.execute(
+                update(TmsWrite)
+                .where(
+                    TmsWrite.id
+                    == select(TmsWrite.after_id).where(TmsWrite.id == write_id).scalar_subquery(),
+                    TmsWrite.status == "replaced",
+                )
+                .values(status="succeeded")
+                .execution_options(synchronize_session=False)
+            )
         if ndr_pk is not None:
             record(session, ndr_pk, kind, write_id=write_id, **event)
         return await session.get_one(TmsWrite, write_id, populate_existing=True)

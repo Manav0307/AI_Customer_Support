@@ -29,7 +29,7 @@ from app.timeline import record
 from app.tms.client import TmsClient, TmsError, TmsRejected, TmsUnavailable
 from app.tms.ingest import Sessions
 from app.tms.registry import TmsRegistry
-from app.tms.writes import OPEN_STATUS, ConflictingWrite, plan_write, send_write
+from app.tms.writes import CLOSING, OPEN_STATUS, ConflictingWrite, plan_write, send_write
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +59,14 @@ QUESTION_FOR_AI = {
     "confirm": "We described a change and asked: is this correct?",
     "change": "What should we change?",
 }
+
+
+class StaffError(Exception):
+    """Something a team member may not do now. The message is shown to them."""
+
+    def __init__(self, message: str, *, code: str = "refused") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class Agent:
@@ -173,14 +181,88 @@ class Agent:
             batch = list(ndrs)
         for ndr in batch:
             try:
-                shipment = await self._client(ndr).get_shipment(ndr.awb, urgent=False)
+                await self.contact(ndr, urgent=False)
             except TmsError as exc:
                 log.warning("Could not check %s before contact: %s", ndr.awb, exc)
-                continue
-            if shipment.get("status") == OPEN_STATUS:
-                await self.start(ndr, "outreach")
-            else:
-                await self._skip(ndr, str(shipment.get("status")))
+
+    async def contact(self, ndr: Ndr, *, urgent: bool) -> None:
+        """Write to the customer, unless the shipment is already handled."""
+        shipment = await self._client(ndr).get_shipment(ndr.awb, urgent=urgent)
+        if shipment.get("status") == OPEN_STATUS:
+            await self.start(ndr, "outreach")
+        else:
+            await self._skip(ndr, str(shipment.get("status")))
+
+    # What a team member can do in the console
+
+    async def take_over(self, conversation_id: str, user: str, *, force: bool = False) -> None:
+        """The agent stays silent from here. Waits for a reply that is being prepared."""
+        async with self.lock(conversation_id), self._sessions.begin() as session:
+            chat = await session.get_one(Conversation, conversation_id)
+            if chat.state == "opted_out":
+                raise StaffError("This customer asked for no more messages.")
+            if chat.owner and chat.owner != user and not force:
+                raise StaffError(f"{chat.owner} has this chat.", code="owned")
+            if chat.owner == user:
+                return
+            turn = Turn(self, session, chat, self._client(chat.ndr))
+            await turn.become_human(user)
+
+    async def reply_as(self, conversation_id: str, user: str, text: str) -> None:
+        async with self.lock(conversation_id), self._sessions.begin() as session:
+            chat = await self._owned(session, conversation_id, user)
+            if await _is_blocked(session, chat.ndr, chat.source):
+                raise StaffError("This customer asked for no more messages.")
+            if makes_promise(text):
+                raise StaffError(
+                    "This sounds like a refund or discount, and nobody may promise one. "
+                    "Please change the wording."
+                )
+            turn = Turn(self, session, chat, self._client(chat.ndr))
+            await turn.save_message("human", text, by=user)
+
+    async def act_as(
+        self,
+        conversation_id: str,
+        user: str,
+        action: str,
+        payload: dict[str, Any],
+        *,
+        change_booking: bool = False,
+    ) -> dict[str, str | None]:
+        """A TMS change by a team member. Same checks and same safe write as the agent's."""
+        async with self.lock(conversation_id):
+            async with self._sessions.begin() as session:
+                chat = await self._owned(session, conversation_id, user)
+                turn = Turn(self, session, chat, self._client(chat.ndr))
+                proposal_id = await turn.staff_change(user, action, payload, change_booking)
+            await self._complete(proposal_id, tell_if_slow=True)
+            async with self._sessions() as session:
+                write = await session.scalar(
+                    select(TmsWrite).where(TmsWrite.request_id == f"proposal:{proposal_id}:0")
+                )
+            if write is None:
+                raise StaffError("Another change of this kind already exists for this shipment.")
+            return {"status": write.status, "error_code": write.error_code}
+
+    async def hand_back(self, conversation_id: str, user: str) -> None:
+        async with self.lock(conversation_id), self._sessions.begin() as session:
+            chat = await self._owned(session, conversation_id, user)
+            await Turn(self, session, chat, self._client(chat.ndr)).return_to_agent(user)
+
+    async def finish(self, conversation_id: str, user: str) -> None:
+        async with self.lock(conversation_id), self._sessions.begin() as session:
+            chat = await self._owned(session, conversation_id, user)
+            await Turn(self, session, chat, self._client(chat.ndr)).finish(user)
+
+    async def _owned(self, session: AsyncSession, conversation_id: str, user: str) -> Conversation:
+        chat = await session.get_one(Conversation, conversation_id)
+        if chat.state == "opted_out":
+            raise StaffError("This customer asked for no more messages.")
+        if chat.state != "human_active" or chat.owner != user:
+            holder = f"{chat.owner} has this chat now." if chat.owner else "Take over first."
+            raise StaffError(holder, code="not_owner")
+        return chat
 
     async def _skip(self, ndr: Ndr, status: str) -> None:
         """The desk or courier was faster. Remember it, so we do not check again."""
@@ -220,6 +302,7 @@ class Agent:
                         action["action"],
                         action["payload"],
                         request_id=f"proposal:{proposal_id}:{number}",
+                        after_id=action.get("after_id"),
                     )
             except ConflictingWrite:
                 conflict = True
@@ -307,13 +390,13 @@ class Turn:
         self.replies.append(text)
         self._schedule_nudge()
 
-    async def save_message(self, sender: str, text: str) -> None:
+    async def save_message(self, sender: str, text: str, by: str | None = None) -> None:
         message = ChatMessage(conversation_id=self._chat.id, sender=sender, text=text)
         self._session.add(message)
         await self._session.flush()
         if sender == "customer":
             self._message_id = message.id
-        await self._record("message", message_id=message.id)
+        await self._record("message", message_id=message.id, **({"by": by} if by else {}))
 
     async def _record(self, kind: str, **data: Any) -> None:
         record(self._session, self._ndr.id, kind, **data)
@@ -378,6 +461,119 @@ class Turn:
         self._chat.outcome = self._chat.outcome or "opt_out"
         await self._record("opted_out")
         return True
+
+    # A team member's steps
+
+    async def become_human(self, user: str) -> None:
+        await self._replace_open_proposal()
+        chat = self._chat
+        previous, chat.owner = chat.owner, user
+        chat.state = "human_active"
+        chat.nudge_at = None
+        await self._record("taken_over", by=user, previous=previous)
+
+    async def booking(self) -> TmsWrite | None:
+        """The slot or return that we have saved in the TMS and that still counts."""
+        return await self._session.scalar(
+            select(TmsWrite)
+            .where(
+                TmsWrite.ndr_pk == self._ndr.id,
+                TmsWrite.action.in_(CLOSING),
+                TmsWrite.status == "succeeded",
+            )
+            .order_by(TmsWrite.id.desc())
+            .limit(1)
+        )
+
+    async def staff_change(
+        self, user: str, action: str, payload: dict[str, Any], change_booking: bool
+    ) -> int:
+        """Check the change and queue it like a confirmed proposal. Returns the proposal."""
+        unfinished = await self._session.scalar(
+            select(TmsWrite.id).where(TmsWrite.ndr_pk == self._ndr.id, TmsWrite.status == "pending")
+        )
+        waiting = await self._session.scalar(
+            select(Proposal.id).where(
+                Proposal.conversation_id == self._chat.id, Proposal.status == "confirmed"
+            )
+        )
+        if unfinished or waiting:
+            raise StaffError("An earlier change is still on its way to the TMS. Please wait.")
+        if action == "reattempt":
+            day = date.fromisoformat(payload["date"])
+            if not calendar.is_bookable(day, payload["slot"], self._now):
+                raise StaffError("Choose a slot from now to 3 days ahead, but not a Sunday.")
+            payload = {**payload, "note": f"Booked by {user}"}
+        elif action == "address":
+            payload = await self._checked_address(payload)
+        elif action == "rto":
+            payload = {"reason": f"Return confirmed by {user} ({self._ndr.reason_code})"}
+
+        booking = await self.booking()
+        if booking and booking.action == "rto":
+            raise StaffError("This parcel is already going back to the seller.")
+        if booking and action in CLOSING:
+            booked_day = date_name(date.fromisoformat(booking.payload["date"]), "en")
+            slot = f"{booked_day}, {booking.payload['slot']}"
+            if action == "reattempt" and all(
+                booking.payload[k] == payload[k] for k in ("date", "slot")
+            ):
+                raise StaffError(f"{slot} is already booked.")
+            if not change_booking:
+                raise StaffError(
+                    f"{slot} is already booked. If you change it, the TMS records a second "
+                    "booking.",
+                    code="booked",
+                )
+        step: dict[str, Any] = {"action": action, "payload": payload}
+        if booking:
+            step["after_id"] = booking.id
+        await self._replace_open_proposal()
+        proposal = Proposal(
+            conversation_id=self._chat.id,
+            actions=[step],
+            status="confirmed",
+            confirmed_at=self._now,
+        )
+        self._session.add(proposal)
+        await self._session.flush()
+        await self._record("staff_change", proposal_id=proposal.id, by=user)
+        return proposal.id
+
+    async def _checked_address(self, payload: dict[str, Any]) -> dict[str, Any]:
+        problem = await self._pincode_problem(payload["pincode"])
+        if problem:
+            raise StaffError(
+                {
+                    "unavailable": "The TMS could not check this pincode. Please try again.",
+                    "bad_pincode": "This is not a valid pincode.",
+                    "unserviceable": "Dellivery does not deliver to this pincode.",
+                }[problem]
+            )
+        address = {k: v for k, v in payload.items() if v}
+        if not address.get("city") and (city := city_for(address["pincode"])):
+            address["city"] = city
+        return address
+
+    async def return_to_agent(self, user: str) -> None:
+        """The agent carries on: with the next question, or by waiting if all is booked."""
+        chat = self._chat
+        chat.owner = chat.handoff_reason = None
+        chat.unclear_count = 0
+        chat.reminded = False
+        await self._record("handed_back", by=user)
+        if await self.booking():
+            chat.state = "resolved"
+        else:
+            chat.state = "collecting"
+            await self._next_step()
+
+    async def finish(self, user: str) -> None:
+        chat = self._chat
+        chat.state = "resolved" if await self.booking() else "closed"
+        chat.owner = None
+        chat.outcome = chat.outcome or "closed_by_team"
+        await self._record("finished", by=user)
 
     # Understanding
 

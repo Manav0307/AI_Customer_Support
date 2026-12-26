@@ -250,7 +250,9 @@ async def test_the_desk_needs_a_login(customer, monkeypatch):  # noqa: F811
     main.app.state.poll_tenant_id = customer.world.tenant.id
     monkeypatch.setattr(desk, "attempts", Throttle(4, 60))
     await customer.open("CUSTOMER_NOT_REACHABLE")
-    api, url = customer.api, f"/api/shipments/{customer.awb}/timeline"
+    async with customer.sessions() as session:
+        ndr_id = await session.scalar(select(Ndr.id).where(Ndr.awb == customer.awb))
+    api, url = customer.api, f"/api/shipments/{ndr_id}"
     login = {"name": "Fatima", "password": "a long password"}
 
     monkeypatch.setattr(get_settings(), "console_password", SecretStr(""))
@@ -262,8 +264,11 @@ async def test_the_desk_needs_a_login(customer, monkeypatch):  # noqa: F811
     assert "HttpOnly" in r.headers["set-cookie"] and "SameSite=strict" in r.headers["set-cookie"]
     assert (await api.get("/api/me")).json() == {"name": "Fatima"}
     r = await api.get(url)
-    assert r.json()[0]["kind"] == "delivery_failed" and r.headers["cache-control"] == "no-store"
-    assert (await api.get("/api/shipments/DLVNOPE/timeline")).status_code == 404
+    assert (
+        r.json()["timeline"][0]["kind"] == "delivery_failed"
+        and r.headers["cache-control"] == "no-store"
+    )
+    assert (await api.get("/api/shipments/999999")).status_code == 404
 
     good = api.cookies["desk"]
     api.cookies.clear()

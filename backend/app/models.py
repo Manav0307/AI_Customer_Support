@@ -26,6 +26,7 @@ class Ndr(Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "ndr_id"),
         Index("ix_ndrs_tenant_awb", "tenant_id", "awb"),
+        Index("ix_ndrs_attempted_at", "attempted_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -63,7 +64,7 @@ class TmsWrite(Base):
             "ndr_pk",
             "action",
             unique=True,
-            postgresql_where=text("action <> 'address' AND status <> 'rejected'"),
+            postgresql_where=text("action <> 'address' AND status NOT IN ('rejected', 'replaced')"),
         ),
         Index("ix_tms_writes_due", "next_attempt_at", postgresql_where=text("status = 'pending'")),
     )
@@ -77,7 +78,11 @@ class TmsWrite(Base):
     # Sent to the TMS. Never changes, so every retry is safe.
     idempotency_key: Mapped[str] = mapped_column(unique=True)
 
-    status: Mapped[str] = mapped_column(default="pending")  # pending, succeeded, rejected
+    # The booking that a team member knowingly changes or adds to with this write.
+    after_id: Mapped[int | None] = mapped_column(ForeignKey("tms_writes.id"))
+
+    # pending, succeeded, rejected, replaced (by a later booking)
+    status: Mapped[str] = mapped_column(default="pending")
     attempts: Mapped[int] = mapped_column(default=0)
     next_attempt_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -117,6 +122,7 @@ class Conversation(Base):
     unclear_count: Mapped[int] = mapped_column(default=0)
     outcome: Mapped[str | None]  # reattempt, address_update, prepaid, rto, opt_out, ...
     handoff_reason: Mapped[str | None]
+    owner: Mapped[str | None]  # the team member who has taken over
     reminded: Mapped[bool] = mapped_column(default=False)
     # When to remind the customer, or hand over if we already did
     nudge_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

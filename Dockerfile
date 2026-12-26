@@ -15,4 +15,4 @@ RUN useradd --system app
 USER app
 EXPOSE 8000
 # Run from /srv so the app finds ./static and ./migrations.
-CMD ["sh", "-c", "alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-graceful-shutdown 5"]

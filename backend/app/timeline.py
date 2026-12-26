@@ -41,6 +41,7 @@ def record(session: AsyncSession, ndr_pk: int, kind: str, **data: Any) -> None:
 
 
 async def read_timeline(session: AsyncSession, tenant_id: int, awb: str) -> list[Entry]:
+    """Every failed delivery of one shipment, and all that followed."""
     ndrs = list(
         await session.scalars(
             select(Ndr).where(Ndr.tenant_id == tenant_id, Ndr.awb == awb).order_by(Ndr.attempted_at)
@@ -120,7 +121,20 @@ def _describe(
             return "system", "Customer not contacted", f"The shipment is already {data['status']}"
         case "message":
             actor, title = SENDERS[message.sender] if message else ("system", "Message removed")
+            if data.get("by"):
+                title = f"{data['by']} wrote"
             return actor, title, message.text if message else ""
+        case "taken_over":
+            detail = f"From {data['previous']}" if data.get("previous") else "The agent is silent"
+            return "person", f"{data['by']} took over", detail
+        case "handed_back":
+            return "person", f"{data['by']} handed the chat back to the agent", ""
+        case "finished":
+            return "person", f"{data['by']} finished the chat", ""
+        case "staff_change":
+            return "person", f"{data['by']} made a change", agreed
+        case "phone_viewed":
+            return "person", f"{data['by']} viewed the phone number", ""
         case "understood":
             reader = "rules" if data["by"] == "rules" else f"AI ({data['by']})"
             found = ", ".join(data["found"]) or "nothing clear"

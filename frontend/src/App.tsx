@@ -10,7 +10,7 @@ const REASONS = {
 };
 const LANGUAGES = { "": "Not known", en: "English", hi: "Hindi", ta: "Tamil" };
 
-// Starts a demo chat. Phase 6 adds the operations console here.
+// Starts a demo chat, or leads to the operations console.
 export function App() {
   const [enabled, setEnabled] = useState<boolean>();
   const [busy, setBusy] = useState(false);
@@ -71,6 +71,7 @@ export function App() {
           <button disabled={busy}>{busy ? "Creating…" : "Start chat"}</button>
         </form>
       )}
+      <p className="to-console"><a href="/console">Open the operations console</a></p>
       {error && <p className="error" role="alert">{error}</p>}
     </main>
   );

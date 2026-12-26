@@ -73,7 +73,13 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - The database refuses updates and deletes on that table.
 - Events point to messages, proposals and writes, so private text is stored in one place.
 - It answers "why was this booked?": the customer's words, what we understood and who read it (rules or which AI model), our exact proposal, their yes, the request sent, every failed try, and the TMS result.
-- Demo chats show it under "What happened". The operations console (Phase 6) shows it for real shipments, behind a login.
+- Demo chats show it under "What happened". The operations console shows it for every shipment, behind a login.
+
+## Human takeover
+- Taking over waits for any reply in progress, cancels an open proposal and silences the agent. One person owns a chat; someone else can take it only after a warning.
+- Changes made by the desk use the same checks, saved intent, fixed key and retries as the agent's.
+- **Changing a booked slot** needs a second click, because the TMS records another booking. We first check that the TMS still shows our own booking. If it doesn't, we stop. The old write is marked `replaced`; if the TMS refuses the new one, the old one stays valid.
+- Handing back continues with the agent's next question, or closes the chat if a slot or return is already saved.
 
 ## AI contract
 - **Input:** the masked latest message and our last question.
@@ -98,21 +104,23 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - `POST /api/webhooks/tms/{token}`: receives NDR signals; the secret token keeps strangers out
 - `GET /api/chat/{token}`, `POST /api/chat/{token}/messages`: customer web chat, through a signed link
 - `POST /api/demo/conversations`: creates a sandbox NDR and opens its chat; only when `DEMO_ENABLED=true`
-- `GET /api/conversations`, `GET /api/shipments/{awb}/timeline`, `GET /api/metrics`: console data
-- `POST /api/conversations/{id}/takeover`, `/handback`, `/messages`: human actions
+- `GET /api/shipments`, `GET /api/shipments/{id}`, `GET /api/metrics`: console list, one case with its chat and timeline, and the numbers
+- `POST /api/conversations/{id}/takeover`, `/messages`, `/changes`, `/handback`, `/finish`: human actions
+- `POST /api/shipments/{id}/contact`, `/phone`: start a chat by hand, show a phone number
 - `POST /api/login`, `POST /api/logout`, `GET /api/me`: console login
-- `GET /api/stream`: live console updates
+- `GET /api/stream`: tells open consoles that something changed, so they reload
 - `GET /api/demo/timeline/{token}`: a demo chat's timeline; never for real customers
 - `GET /health`: service check
 
 The eval endpoints follow the brief exactly and work only when `EVAL_HOOKS_ENABLED=true`. Supplied keys are encrypted and never logged. Starting the same open shipment again returns its existing conversation.
 
 ## Metrics
-- **Contacted:** shipments whose first message was delivered.
-- **Resolved:** shipments with a final saved outcome, including RTO.
-- **Rescued %:** shipments with a re-attempt, address fix or prepaid switch saved in the TMS, divided by contacted.
+Every number covers deliveries that **failed** in the chosen period, so the numbers can be compared with each other.
+- **Contacted:** shipments to which we sent at least one message.
+- **Resolved:** contacted shipments with an outcome saved in the TMS, including RTO.
+- **Rescued %:** shipments with a re-attempt, address fix or prepaid switch saved in the TMS and no return, divided by contacted.
 - **Time to resolve:** median time from the failed attempt to the saved outcome.
-- **Cost per rescue:** total cost, including unsuccessful chats, divided by rescued shipments.
+- **Cost per rescue** (Phase 7): total cost, including unsuccessful chats, divided by rescued shipments.
 
 ## Still to confirm
 - The webhook format, after the first deployment.

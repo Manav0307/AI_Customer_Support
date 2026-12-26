@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import chat, desk, eval_hooks, webhooks
+from app import chat, console, desk, eval_hooks, webhooks
 from app.agent.llm import Reader, build_models
 from app.agent.service import Agent
 from app.config import get_settings
@@ -79,6 +79,7 @@ app.include_router(webhooks.router)
 app.include_router(eval_hooks.router)
 app.include_router(chat.router)
 app.include_router(desk.router)
+app.include_router(console.router)
 
 PAGE_POLICY = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
@@ -107,9 +108,10 @@ async def health(response: Response) -> dict[str, str]:
     return {"status": "ok", "database": "ok"}
 
 
+@app.get("/console", include_in_schema=False)
 @app.get("/c/{token}", include_in_schema=False)
-async def chat_page(token: str) -> FileResponse:
-    """Customer chat links open the React app, which reads the token from the URL."""
+async def react_page() -> FileResponse:
+    """Both open the React app, which reads the URL to choose the page."""
     if not (STATIC_DIR / "index.html").is_file():
         raise HTTPException(404)
     return FileResponse(STATIC_DIR / "index.html")

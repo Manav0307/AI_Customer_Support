@@ -210,3 +210,17 @@ async def test_unknown_shipment_and_bad_key(tms: Tms):
     assert (await tms.send("GET", "/v1/shipments/NOPE")).status_code == 404
     tms.http.headers["Authorization"] = "Bearer wrong"
     assert (await tms.send("GET", "/v1/ndr")).status_code == 401
+
+
+async def test_a_booked_shipment_can_still_be_corrected_or_returned(tms: Tms):
+    awb = await tms.new_awb()
+    assert (
+        await tms.write(awb, "reattempt", {"date": delivery_days()[0], "slot": "morning"})
+    ).status_code == 200
+    assert (await tms.write(awb, "address", ADDRESS)).status_code == 200
+    ship = await tms.shipment(awb)
+    assert ship["status"] == "REATTEMPT_SCHEDULED" and ship["next_attempt"]
+    assert (await tms.write(awb, "payment-mode", {"mode": "prepaid"})).status_code == 200
+    assert (await tms.shipment(awb))["status"] == "REATTEMPT_SCHEDULED"
+    assert (await tms.write(awb, "rto", {"reason": "test"})).status_code == 200
+    assert (await tms.shipment(awb))["status"] == "RTO_CONFIRMED"
