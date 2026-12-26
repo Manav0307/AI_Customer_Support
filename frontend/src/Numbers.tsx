@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, query } from "./api";
 import { Loading } from "./ui";
-import { SOURCES, duration, fullDay, percent, reason, rupees } from "./labels";
+import { SOURCES, ago, duration, fullDay, percent, reason, rupees } from "./labels";
 
 export type Counts = { failed: number; contacted: number; resolved: number; rescued: number };
 export type Totals = Counts & {
@@ -77,12 +77,36 @@ export function Numbers({ days, version }: { days: number; version: string }) {
         <ByDay rows={data.by_day} days={days} />
         <ByReason rows={data.by_reason} />
       </div>
+      <Connection version={version} />
       <p className="foot">
         Opted out: {c.opted_out}. TMS changes still being saved: {data.tms_changes.waiting}. Refused by the TMS or stopped by our check: {data.tms_changes.refused}.
         Rescued means a fix is saved, not that the parcel has arrived. Days are in Indian time.
         Today we use free plans, so nothing is billed. Paid hosting would add about ₹{Math.round(data.cost.hosting_a_month).toLocaleString("en-IN")} a month at any volume. The team's time is our estimate: 5 minutes per chat passed on.
       </p>
     </main>
+  );
+}
+
+type Link = { registered_at: string | null; last_event_at: string | null; waiting: number; by_webhook: number; by_polling: number };
+
+/** How we hear about failed deliveries, and how many the webhook missed. */
+function Connection({ version }: { version: string }) {
+  const [link, setLink] = useState<Link>();
+  useEffect(() => {
+    let current = true;
+    api<Link>("/api/connection").then((l) => current && setLink(l), () => {});
+    return () => { current = false; };
+  }, [version]);
+  if (!link) return null;
+  return (
+    <section className="chart connection" aria-labelledby="connection">
+      <h2 id="connection">How new failed deliveries reach us</h2>
+      <p>
+        {link.registered_at ? "The TMS calls our webhook. Polling every 5 minutes finds what it drops." : "The webhook is not registered, so we poll every minute."}
+        {link.registered_at && ` Last webhook: ${link.last_event_at ? ago(link.last_event_at) : "none yet"}.`}
+      </p>
+      <p>Last 24 hours: <strong>{link.by_webhook}</strong> by webhook, <strong>{link.by_polling}</strong> found only by polling{link.waiting > 0 && `, ${link.waiting} being processed`}.</p>
+    </section>
   );
 }
 

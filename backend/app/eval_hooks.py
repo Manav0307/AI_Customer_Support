@@ -54,7 +54,7 @@ async def start(body: StartRequest, request: Request) -> dict:
 
     async with state.sessions.begin() as session:
         tenant = await get_or_create_tenant(session, key)
-    await save_ndrs(state.sessions, tenant.id, events)
+    await save_ndrs(state.sessions, tenant.id, events, found_by="request")
     async with state.sessions() as session:
         ndr = await session.scalar(
             select(Ndr)

@@ -2,7 +2,7 @@
 
 An AI agent that contacts customers after a failed delivery, fixes the problem in their language and updates the transport system (TMS).
 
-**Status:** Phases 0 to 7 complete: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, write-back with a timeline per shipment, [safety](docs/safety.md), the operations console, brand settings, and an [evaluation with the cost per rescue](docs/evaluation.md). See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) and [TMS notes](docs/tms-notes.md).
+**Status:** Phases 0 to 7 complete: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, write-back with a timeline per shipment, [safety](docs/safety.md), the operations console, brand settings, and an [evaluation with the cost per rescue](docs/evaluation.md). See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) [TMS notes](docs/tms-notes.md) and [how to go live](docs/deploy.md).
 
 ## Run it
 You need Docker.
@@ -16,6 +16,12 @@ docker compose up --build
 - Fake TMS: http://localhost:9010 (returns a random 500 on about 5% of calls)
 
 The app loads 2,000 failed deliveries in the background. It takes about 2 minutes, because it respects the TMS rate limit.
+
+To see the webhook work, make a delivery fail and watch it appear in the console within a second. The fake TMS drops 10% of its webhooks, like the real one might; polling finds those within 5 minutes.
+
+```
+curl -X POST localhost:9010/v1/sandbox/ndr -H "Authorization: Bearer tms_dev" -H "Content-Type: application/json" -d '{"reason_code": "COD_NOT_READY", "language": "hi", "customer_name": "Priya"}'
+```
 
 This uses the fake TMS, so it needs no keys. Without `GROQ_API_KEY` or `GEMINI_API_KEY` in `.env`, the agent still works, but passes unclear messages to a person.
 

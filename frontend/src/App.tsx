@@ -30,12 +30,12 @@ export function App() {
     setBusy(true);
     setError("");
     try {
-      const { token } = await api<{ token: string }>("/api/demo/conversations", {
+      const { token, existing } = await api<{ token: string; existing: boolean }>("/api/demo/conversations", {
         reason: form.get("reason"),
         language: form.get("language") || null,
         name: form.get("name"),
       });
-      location.href = `/c/${token}`;
+      location.href = `/c/${token}${existing ? "?existing" : ""}`;
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

@@ -89,6 +89,9 @@ export function Chat({ token }: { token: string }) {
           )}
         </header>
         <main role="log" aria-label="Messages">
+          {chat.demo && location.search === "?existing" && (
+            <p className="day">The transport system could not create a new delivery, so this chat uses an existing one. The name differs from the one you typed.</p>
+          )}
           {chat.messages.map((m, i) => {
             const before = chat.messages[i - 1];
             const newDay = !before || dayOf(before.at) !== dayOf(m.at);

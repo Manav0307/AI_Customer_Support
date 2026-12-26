@@ -36,4 +36,5 @@ Measured on 24 December 2026 with our own sandbox key. Items marked **[test]** a
 
 ## Not known yet
 - **Whether a failed write was still applied.** We saw no failed writes. The brief says the test TMS does this, so our fake can produce it.
-- **Webhook format.** Registration works, even with an empty body, but receiving an event needs a public URL. Check after the first deployment, or rely on polling.
+- **Webhook format.** Registration works, even with an empty body, but receiving an event needs a public URL. Check after the first deployment.
+- **Creating test data failed on 26 December.** `POST /v1/sandbox/ndr` and `POST /v1/sandbox/tenants` returned 500 every time, while reads worked. The demo then uses an existing delivery.

@@ -17,6 +17,9 @@ class Tenant(Base):
     key_fingerprint: Mapped[str] = mapped_column(unique=True)
     api_key_encrypted: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # A fingerprint of the webhook address the TMS accepted, so we register each one once
+    webhook_mark: Mapped[str | None]
+    webhook_registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Ndr(Base):
@@ -48,8 +51,37 @@ class Ndr(Base):
     first_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # poll, webhook, or request (asked for directly by a demo or a test)
+    found_by: Mapped[str] = mapped_column(server_default="poll")
 
     tenant: Mapped[Tenant] = relationship(lazy="joined", innerjoin=True)
+
+
+class WebhookEvent(Base):
+    """A signal from the TMS, saved before we answer it. Holds no customer details."""
+
+    __tablename__ = "webhook_events"
+    __table_args__ = (
+        Index(
+            "uq_webhook_events_one_waiting",
+            "awb",
+            unique=True,
+            postgresql_where=text("status = 'waiting'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    awb: Mapped[str]  # empty if we found no shipment number in the event
+    status: Mapped[str] = mapped_column(default="waiting")  # waiting, done, gave_up
+    signals: Mapped[int] = mapped_column(default=1)  # repeats received while waiting
+    attempts: Mapped[int] = mapped_column(default=0)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class BrandSettings(Base):

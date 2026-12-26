@@ -19,6 +19,7 @@ services:
     environment:
       FAKE_TMS_ERROR_RATE: "0.05"
       FAKE_TMS_DEV_KEY: tms_dev
+      FAKE_TMS_WEBHOOK_DROP_RATE: "0.1"
     ports: ["127.0.0.1:9010:9000"]
 
   app:
@@ -27,6 +28,8 @@ services:
       DATABASE_URL: postgresql://ndr:ndr@db:5432/ndr
       TMS_BASE_URL: http://fake-tms:9000
       TMS_API_KEY: tms_dev
+      PUBLIC_URL: http://app:8000
+      OUTREACH_ENABLED: "true"
       EVAL_HOOKS_ENABLED: "true"
       DEMO_ENABLED: "true"
       CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:-local-console}

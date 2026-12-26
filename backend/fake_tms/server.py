@@ -5,6 +5,7 @@ tests/test_tms_contract.py runs the same checks against both.
 """
 
 import asyncio
+import contextlib
 import os
 import random
 import secrets
@@ -14,6 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -92,12 +94,31 @@ def create_app(
     rate_limit: int = RATE_LIMIT,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     dev_key: str | None = None,
+    webhook_client: httpx.AsyncClient | None = None,
+    webhook_drop_rate: float = 0.0,
 ) -> FastAPI:
     app = FastAPI(title="Fake Dellivery TMS")
     tenants: dict[str, Tenant] = {}
     faults: list[Fault] = []
     app.state.tenants = tenants
     app.state.faults = faults
+    app.state.drop_webhooks = webhook_drop_rate
+    # The real format is not documented, so this one is a guess. Tests replace it.
+    app.state.webhook_body = lambda ndr: {"event": "ndr.created", "data": ndr}
+    app.state.sending = set()
+
+    async def send_webhook(url: str, ndr: dict[str, Any]) -> None:
+        async with contextlib.AsyncExitStack() as stack:
+            client = webhook_client or await stack.enter_async_context(httpx.AsyncClient())
+            with contextlib.suppress(httpx.HTTPError):  # sent once, never repeated
+                await client.post(url, json=app.state.webhook_body(ndr), timeout=5)
+
+    def announce(tenant: Tenant, ndr: dict[str, Any]) -> None:
+        for url in tenant.webhooks:
+            if url and random.random() >= app.state.drop_webhooks:
+                task = asyncio.create_task(send_webhook(url, ndr))
+                app.state.sending.add(task)
+                task.add_done_callback(app.state.sending.discard)
 
     def add_ndr(tenant: Tenant, ndr: dict[str, Any]) -> None:
         tenant.ndrs.append(ndr)
@@ -250,6 +271,7 @@ def create_app(
                 "items": [{"sku": "SKU8413", "name": "Kurta", "qty": 1}],
             }
             add_ndr(tenant, ndr)
+            announce(tenant, ndr)
             return 201, ndr
 
         return await handle(request, work)
@@ -315,7 +337,6 @@ def create_app(
         body = await request.json()
 
         def work(tenant: Tenant):
-            # Stored only: the real delivery format is still unknown.
             tenant.webhooks.append(body.get("url", ""))
             return 200, body
 
@@ -416,4 +437,5 @@ def create_app(
 app = create_app(
     error_rate=float(os.environ.get("FAKE_TMS_ERROR_RATE", "0")),
     dev_key=os.environ.get("FAKE_TMS_DEV_KEY"),
+    webhook_drop_rate=float(os.environ.get("FAKE_TMS_WEBHOOK_DROP_RATE", "0")),
 )

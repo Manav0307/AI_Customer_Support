@@ -346,3 +346,12 @@ async def test_live_updates_notice_a_change(customer, fatima, sessions):  # noqa
 async def test_booking_choices_never_include_a_sunday(fatima):
     options = (await fatima.get("/slots")).json()
     assert options and all(datetime.fromisoformat(o["date"]).weekday() != 6 for o in options)
+
+
+async def test_the_console_shows_how_failures_arrive(customer, fatima):  # noqa: F811
+    await customer.open("CUSTOMER_NOT_REACHABLE")
+    async with customer.sessions.begin() as session:
+        await session.execute(update(Ndr).values(attempted_at=datetime.now(UTC), found_by="poll"))
+    seen = (await fatima.get("/connection")).json()
+    assert (seen["by_webhook"], seen["by_polling"], seen["waiting"]) == (0, 1, 0)
+    assert seen["registered_at"] is None

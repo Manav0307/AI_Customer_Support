@@ -2,7 +2,7 @@
 
 ## Overview
 ```text
-TMS (poll / webhook)
+TMS (webhook, polling as backup)
         |
         v
    Ingestion ----> Postgres <---- Worker (retries, reminders, recovery)
@@ -27,13 +27,27 @@ One FastAPI service runs the API, the worker and the built React pages. Postgres
 The TMS stores shipments and delivery updates. It does not store our chats, confirmations, retries, reminders, takeovers, AI cost or metrics.
 
 ## Components
-- **Ingestion:** saves each NDR once from polling or webhooks. New NDRs appear on the last page, so a normal poll reads one or two pages, with a full load every hour.
+- **Ingestion:** saves each NDR once. Webhooks bring new ones in at once; polling finds what the webhook drops.
 - **Orchestrator:** owns conversation state and handles one message at a time per chat.
 - **Understanding:** rules for STOP, yes/no, dates, slots and pincodes, then AI for masked text that the rules understand only partly or not at all.
 - **Policy:** checks dates, serviceability, brand permissions and opt-outs. Only this code approves a write.
 - **TMS gateway:** the only route to the TMS, with one limiter per key. At most 29 calls in any 60 seconds, of which polling may use 20.
 - **Send gate:** the only route to customers. It checks opt-out and forbidden promises. Details are in [safety.md](safety.md).
 - **Worker:** finds due work in Postgres, retries writes, sends reminders and recovers after a crash.
+
+## How a failed delivery reaches us
+1. At startup the app gives the TMS its secret webhook address, once per address, and retries until it is accepted.
+2. Each event is saved in `webhook_events` before we answer, so a restart loses nothing. We keep the shipment number, not customer details.
+3. The worker wakes at once and reads the real shipment from the TMS. The event itself is only a signal, so a forged one cannot invent or change anything.
+4. Repeats join the event that is still waiting. More than three events together cost one poll instead of one call each, which keeps a burst within the rate limit.
+5. If the TMS fails, the event is retried for several minutes.
+6. An event without a shipment number leads to an immediate poll. We log only its field names.
+
+**Backup:** the TMS engineer told us the webhook drops events. We read the newest page every 5 minutes (every minute without a webhook) and everything once an hour. New NDRs appear on the last page, so a normal poll reads one or two.
+
+**Outreach** contacts only deliveries that failed after we connected and in the last 24 hours. The desk may already be working on older ones.
+
+The timeline shows "Received by webhook" or "Found by polling". Analytics shows the last webhook and how many only polling found.
 
 ## Conversation states
 ```text
@@ -104,7 +118,8 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 ## Database
 - `tenants`: TMS connection with encrypted key
 - `brand_settings`: tone, allowed actions and languages; no row means the defaults
-- `ndrs`: failed deliveries loaded from the TMS
+- `ndrs`: failed deliveries loaded from the TMS, and how we heard about each
+- `webhook_events`: signals from the TMS and whether we have processed them
 - `conversations`, `messages`: state, language, owner and chat history
 - `proposals`: exactly what the customer was asked to confirm
 - `tms_writes`: intent, unique key, attempts and result
@@ -115,12 +130,13 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 ## Main API
 - `POST /api/eval/conversations`: takes `awb` and `tms_api_key`; returns `conversation_id` and `messages`
 - `POST /api/eval/conversations/{id}/messages`: takes `text`; returns `messages` after any TMS write
-- `POST /api/webhooks/tms/{token}`: receives NDR signals; the secret token keeps strangers out
+- `POST /api/webhooks/tms/{token}`: receives failed-delivery signals; the secret token keeps strangers out
 - `GET /api/chat/{token}`, `POST /api/chat/{token}/messages`: customer web chat, through a signed link
-- `POST /api/demo/conversations`: creates a sandbox NDR and opens its chat; only when `DEMO_ENABLED=true`
+- `POST /api/demo/conversations`: creates a sandbox NDR and opens its chat, or uses an existing one if the TMS cannot create it; only when `DEMO_ENABLED=true`
 - `GET /api/shipments`, `GET /api/shipments/{id}`, `GET /api/metrics`: console list, one case with its chat and timeline, and the numbers
 - `POST /api/conversations/{id}/takeover`, `/messages`, `/changes`, `/handback`, `/finish`: human actions
 - `POST /api/shipments/{id}/contact`, `/phone`: start a chat by hand, show a phone number
+- `GET /api/connection`: how failures reached us in the last 24 hours
 - `POST /api/login`, `POST /api/logout`, `GET /api/me`: console login
 - `GET /api/brands`, `POST /api/brands`: brand settings
 - `GET /api/stream`: tells open consoles that something changed, so they reload
@@ -146,7 +162,7 @@ Every number covers deliveries that **failed** in the chosen period, so the numb
 - **Cost per rescue:** messages and AI for all chats, successful or not, at paid prices, divided by rescued shipments. Hosting and desk time are shown separately. Prices are in `app/costs.py`; the reasoning is in [evaluation.md](evaluation.md).
 
 ## Still to confirm
-- The webhook format, after the first deployment.
+- The real webhook format, after the first deployment. The code accepts any JSON that contains a shipment number.
 - Slot hours. We assume morning starts at 9, afternoon at 12 and evening at 17.
 
 TMS behaviour measured in Phase 0 is in [tms-notes.md](tms-notes.md).

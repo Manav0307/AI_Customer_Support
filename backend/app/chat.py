@@ -1,13 +1,16 @@
 """The WhatsApp-style web chat: what a customer sees through their private link."""
 
-from datetime import UTC, datetime
-from typing import Literal
+import asyncio
+import logging
+import time
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from app.agent.service import WITH_HUMAN
+from app.agent.service import OPEN_STATUS, WITH_HUMAN
 from app.agent.suggestions import suggest
 from app.config import get_settings
 from app.models import ChatMessage, Conversation, Ndr
@@ -17,9 +20,12 @@ from app.timeline import Entry, read_timeline
 from app.tms.client import TmsError
 from app.tms.ingest import save_ndrs
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 # Anyone may open the demo, and each new chat uses the TMS rate limit.
 new_demos = Throttle(limit=6, seconds=60)
+picking = asyncio.Lock()  # two visitors must not get the same delivery
+CREATE_PAUSE = 600  # after the TMS failed to create a delivery, use existing ones this long
 
 
 class ChatText(BaseModel):
@@ -99,21 +105,65 @@ async def demo_timeline(token: str, request: Request) -> list[Entry]:
 
 
 @router.post("/demo/conversations")
-async def start_demo(body: DemoRequest, request: Request) -> dict[str, str]:
-    """Create a fresh failed delivery in the TMS and open its chat."""
+async def start_demo(body: DemoRequest, request: Request) -> dict[str, str | bool]:
+    """Open a chat about a new failed delivery, or an existing one if the TMS cannot create it."""
     state = request.app.state
     if not get_settings().demo_enabled or state.poll_client is None:
         raise HTTPException(404)
     if not new_demos.allow():
         raise HTTPException(429, "Too many new chats. Please try again in a minute.")
+    if time.monotonic() >= getattr(state, "create_again_at", 0):
+        try:
+            return {"token": await _new_delivery(state, body), "existing": False}
+        except TmsError as exc:
+            log.warning("The TMS cannot create a delivery, so demos use existing ones: %s", exc)
+            state.create_again_at = time.monotonic() + CREATE_PAUSE
     try:
-        event = await state.poll_client.create_test_ndr(body.reason, body.language, body.name)
+        async with picking:
+            token = await _existing_delivery(state, body)
     except TmsError:
-        raise HTTPException(503, "The TMS is not responding. Please try again.") from None
-    await save_ndrs(state.sessions, state.poll_tenant_id, [event])
+        token = None
+    if token is None:
+        raise HTTPException(503, "The TMS is not responding. Please try again.")
+    return {"token": token, "existing": True}
+
+
+async def _new_delivery(state: Any, body: DemoRequest) -> str:
+    event = await state.poll_client.create_test_ndr(body.reason, body.language, body.name)
+    await save_ndrs(state.sessions, state.poll_tenant_id, [event], found_by="request")
     async with state.sessions() as session:
         ndr = await session.scalar(
             select(Ndr).where(Ndr.tenant_id == state.poll_tenant_id, Ndr.ndr_id == event["ndr_id"])
         )
     chat = await state.agent.start(ndr, "demo")
-    return {"token": chat_token(chat.id)}
+    if chat.source != "demo":  # its webhook was faster than the TMS response
+        async with state.sessions.begin() as session:
+            await session.execute(
+                update(Conversation).where(Conversation.id == chat.id).values(source="demo")
+            )
+    return chat_token(chat.id)
+
+
+async def _existing_delivery(state: Any, body: DemoRequest) -> str | None:
+    """An open delivery with this reason that nobody has written to, and outreach never will."""
+    oldest_for_outreach = timedelta(hours=get_settings().outreach_max_age_hours)
+    same_language = Ndr.preferred_language.is_not_distinct_from(body.language)
+    async with state.sessions() as session:
+        found = await session.scalars(
+            select(Ndr)
+            .outerjoin(Conversation, Conversation.ndr_pk == Ndr.id)
+            .where(
+                Ndr.tenant_id == state.poll_tenant_id,
+                Ndr.reason_code == body.reason,
+                Ndr.attempted_at < datetime.now(UTC) - oldest_for_outreach,
+                Conversation.id.is_(None),
+            )
+            .order_by(same_language.desc(), Ndr.attempted_at.desc())
+            .limit(5)
+        )
+        candidates = list(found)
+    for ndr in candidates:
+        shipment = await state.poll_client.get_shipment(ndr.awb)
+        if shipment.get("status") == OPEN_STATUS and not shipment.get("opted_out"):
+            return chat_token((await state.agent.start(ndr, "demo")).id)
+    return None

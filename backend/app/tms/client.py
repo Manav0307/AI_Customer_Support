@@ -74,6 +74,9 @@ class TmsClient:
         body = {"reason_code": reason, "language": language, "customer_name": name}
         return await self._request("POST", "/v1/sandbox/ndr", json=body)
 
+    async def register_webhook(self, url: str) -> dict[str, Any]:
+        return await self._request("POST", "/v1/webhooks", json={"url": url}, urgent=False)
+
     async def write(
         self,
         awb: str,

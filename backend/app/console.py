@@ -22,7 +22,16 @@ from app.agent.templates import TONES, say
 from app.brands import Action, BrandRules, Language, Tone
 from app.desk import DeskUser, desk_user
 from app.metrics import Scope, read_metrics
-from app.models import BrandSettings, ChatMessage, Conversation, Event, Ndr, TmsWrite
+from app.models import (
+    BrandSettings,
+    ChatMessage,
+    Conversation,
+    Event,
+    Ndr,
+    Tenant,
+    TmsWrite,
+    WebhookEvent,
+)
 from app.security import chat_token
 from app.timeline import read_timeline, record
 from app.tms.client import TmsError
@@ -366,6 +375,36 @@ async def metrics(
     scope = Scope(request.app.state.poll_tenant_id, brand, source)
     async with request.app.state.sessions() as session:
         return await read_metrics(session, scope, datetime.now(UTC), days)
+
+
+@router.get("/connection")
+async def connection(request: Request) -> dict[str, Any]:
+    """How we heard about deliveries that failed in the last 24 hours."""
+    tenant_id = request.app.state.poll_tenant_id
+    async with request.app.state.sessions() as session:
+        tenant = await session.get(Tenant, tenant_id)
+        last_event = await session.scalar(select(func.max(WebhookEvent.received_at)))
+        waiting = await session.scalar(
+            select(func.count()).select_from(WebhookEvent).where(WebhookEvent.status == "waiting")
+        )
+        rows = await session.execute(
+            select(Ndr.found_by, func.count())
+            .join(Tenant, Tenant.id == Ndr.tenant_id)
+            .where(
+                Ndr.tenant_id == tenant_id,
+                Ndr.attempted_at >= datetime.now(UTC) - dt.timedelta(hours=24),
+                Ndr.attempted_at >= Tenant.created_at,
+            )
+            .group_by(Ndr.found_by)
+        )
+        found = {name: n for name, n in rows}
+    return {
+        "registered_at": tenant and tenant.webhook_registered_at,
+        "last_event_at": last_event,
+        "waiting": waiting,
+        "by_webhook": found.get("webhook", 0),
+        "by_polling": found.get("poll", 0),
+    }
 
 
 # Brand settings

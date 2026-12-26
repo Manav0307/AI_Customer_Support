@@ -19,6 +19,7 @@ from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.safety import protect_logs
 from app.tms.registry import TmsRegistry, get_or_create_tenant
+from app.webhooks import Inbox
 from app.worker import run_worker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -43,6 +44,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.agent = Agent(
             SessionLocal, app.state.registry, Reader(http, models) if models else None
         )
+        app.state.inbox = Inbox(SessionLocal)
         app.state.poll_client = None
         app.state.poll_tenant_id = 0
 
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     app.state.poll_client,
                     app.state.poll_tenant_id,
                     app.state.agent,
+                    app.state.inbox,
                 )
             )
         yield

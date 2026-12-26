@@ -1,8 +1,7 @@
-"""Background work: poll for new NDRs and finish incomplete TMS writes."""
+"""Background work: new failed deliveries, unfinished TMS writes, reminders."""
 
 import asyncio
 import logging
-import time
 from collections.abc import Awaitable, Callable
 
 from sqlalchemy import text
@@ -10,17 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.agent.service import Agent
 from app.config import get_settings
-from app.tms.client import TmsClient
-from app.tms.ingest import Sessions, load_all, load_newest
+from app.tms.client import TmsClient, TmsError
+from app.tms.ingest import BACKUP_POLL_SECONDS, Poller, Sessions
 from app.tms.registry import TmsRegistry
 from app.tms.writes import due_writes, send_write
+from app.webhooks import Inbox, register
 
 log = logging.getLogger(__name__)
 
-POLL_SECONDS = 60
-FULL_LOAD_SECONDS = 3600
 WRITE_SECONDS = 5
 NUDGE_SECONDS = 15
+INBOX_SECONDS = 5  # for retries; a new event wakes the worker at once
 LOCK_ID = 727001  # any fixed number; marks "this process runs the worker"
 
 
@@ -31,6 +30,7 @@ async def run_worker(
     poll: TmsClient | None,
     tenant: int,
     agent: Agent | None = None,
+    inbox: Inbox | None = None,
 ) -> None:
     """Run until cancelled. During a deployment two copies exist; only one works."""
     while True:
@@ -53,7 +53,13 @@ async def run_worker(
                                 )
                         if poll:
                             poller = Poller(sessions, poll, tenant)
-                            tasks.create_task(_every(POLL_SECONDS, poller.run_once))
+                            tasks.create_task(_every(lambda p=poller: p.seconds, poller.run_once))
+                            if inbox:
+                                tasks.create_task(_read_inbox(inbox, poll, poller, tenant))
+                            if public_url := get_settings().public_url:
+                                tasks.create_task(
+                                    _keep_registered(sessions, poll, poller, tenant, public_url)
+                                )
         except Exception:
             log.exception("Worker stopped; starting again")
         await asyncio.sleep(10)
@@ -66,34 +72,40 @@ async def _check_lock(lock) -> None:
         await lock.execute(text("SELECT 1"))
 
 
-async def _every(seconds: float, job: Callable[[], Awaitable[None]]) -> None:
+async def _every(seconds: float | Callable[[], float], job: Callable[[], Awaitable[None]]) -> None:
     while True:
         try:
             await job()
         except Exception:
             log.exception("Background job failed; it will run again")
-        await asyncio.sleep(seconds)
+        await asyncio.sleep(seconds() if callable(seconds) else seconds)
+
+
+async def _read_inbox(inbox: Inbox, client: TmsClient, poller: Poller, tenant: int) -> None:
+    while True:
+        try:
+            await inbox.process(client, poller, tenant)
+        except Exception:
+            log.exception("Could not process webhook events; trying again")
+        await inbox.wait(INBOX_SECONDS)
+
+
+async def _keep_registered(
+    sessions: Sessions, client: TmsClient, poller: Poller, tenant: int, public_url: str
+) -> None:
+    """Polling slows down only after the TMS has accepted our address."""
+    wait = 30
+    while True:
+        try:
+            await register(sessions, client, tenant, public_url)
+            poller.seconds = BACKUP_POLL_SECONDS
+            return
+        except TmsError as exc:
+            log.warning("Could not register the webhook, next try in %d s: %s", wait, exc)
+        await asyncio.sleep(wait)
+        wait = min(wait * 2, 600)
 
 
 async def resume_writes(sessions: Sessions, registry: TmsRegistry) -> None:
     ids = await due_writes(sessions)
     await asyncio.gather(*(send_write(sessions, registry, i) for i in ids))
-
-
-class Poller:
-    """Full load at the start and every hour; otherwise only the newest page."""
-
-    def __init__(self, sessions: Sessions, client: TmsClient, tenant_id: int) -> None:
-        self._sessions = sessions
-        self._client = client
-        self._tenant_id = tenant_id
-        self._last_page = 1
-        self._next_full_load = 0.0
-
-    async def run_once(self) -> None:
-        if time.monotonic() >= self._next_full_load:
-            await load_all(self._sessions, self._client, self._tenant_id)
-            self._next_full_load = time.monotonic() + FULL_LOAD_SECONDS
-        self._last_page = await load_newest(
-            self._sessions, self._client, self._tenant_id, self._last_page
-        )

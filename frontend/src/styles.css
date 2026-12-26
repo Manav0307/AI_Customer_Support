@@ -117,7 +117,7 @@ button.link:hover { text-decoration-color: currentcolor; }
 .row .bubble.mine.first { border-top-right-radius: 0; }
 .row .bubble.first::before { content: ""; position: absolute; top: 0; left: -7px; border: solid transparent; border-width: 7px 0 7px 7px; border-top-color: #fff; }
 .row .bubble.mine.first::before { left: auto; right: -7px; border-width: 7px 7px 7px 0; border-top-color: #d9f6c9; }
-.day { align-self: center; margin: 0.3rem 0 0.5rem; padding: 0.15rem 0.7rem; border-radius: var(--small-radius); background: rgb(255 255 255 / 0.85); font-size: 0.8rem; color: var(--muted); }
+.day { align-self: center; text-align: center; margin: 0.3rem 0 0.5rem; padding: 0.15rem 0.7rem; border-radius: var(--small-radius); background: rgb(255 255 255 / 0.85); font-size: 0.8rem; color: var(--muted); }
 .typing { display: flex; gap: 4px; padding: 0.85rem 0.8rem; }
 .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay: 0.2s; }
@@ -368,6 +368,8 @@ path.rate { fill: none; stroke: #257de0; stroke-width: 2; stroke-linejoin: round
 .tiles dd { margin: 0; font-size: 0.88rem; line-height: 1.4; color: var(--muted); }
 .tiles dd.value { font-size: 2.1rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; color: var(--ink); }
 .tiles dd.change { display: block; margin-top: 0.3rem; color: var(--ink); }
+.connection { margin-top: 0.8rem; }
+.connection p { margin: 0.3rem 0 0; }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 0.8rem; margin-top: 0.8rem; align-items: start; }
 .legend { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.4rem; font-size: 0.88rem; }
 .legend i { width: 11px; height: 11px; border-radius: 3px; }

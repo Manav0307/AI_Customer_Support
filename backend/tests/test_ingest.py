@@ -1,5 +1,3 @@
-import httpx
-import pytest
 from sqlalchemy import func, select
 
 from app.models import Ndr
@@ -70,8 +68,9 @@ async def test_a_later_load_fills_gaps_left_by_shifting_pages(make_world, sessio
 
 async def test_webhook_and_polling_do_not_duplicate(world, sessions):
     awb = await create_ndr(world)
-    assert await load_one(sessions, world.client, world.tenant.id, awb) == 1
-    assert await load_one(sessions, world.client, world.tenant.id, awb) == 0
+    assert await load_one(sessions, world.client, world.tenant.id, awb)
+    assert await load_one(sessions, world.client, world.tenant.id, awb)
+    assert not await load_one(sessions, world.client, world.tenant.id, "DLVUNKNOWN")
     await load_all(sessions, world.client, world.tenant.id)
     assert await count(sessions) == 4
 
@@ -87,38 +86,3 @@ async def test_tenants_are_kept_apart(make_world, sessions):
     event = one.tms.ndrs[0]
     assert await save_ndrs(sessions, one.tenant.id, [event]) == 1
     assert await save_ndrs(sessions, two.tenant.id, [event]) == 1
-
-
-@pytest.fixture
-async def api(world, sessions):
-    from app import main
-
-    state = main.app.state
-    state.sessions, state.registry = sessions, world.registry
-    state.poll_client, state.poll_tenant_id = world.client, world.tenant.id
-    transport = httpx.ASGITransport(main.app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://app") as client:
-        yield client
-
-
-@pytest.mark.parametrize("shape", [lambda a: {"awb": a}, lambda a: {"data": [{"ndr": {"awb": a}}]}])
-async def test_webhook_fetches_the_real_ndr(api, world, sessions, shape):
-    from app.security import webhook_token
-
-    awb = await create_ndr(world)
-    forged = {**shape(awb), "customer": {"name": "Forged"}}
-    r = await api.post(f"/api/webhooks/tms/{webhook_token()}", json=forged)
-    assert (r.status_code, r.json()) == (202, {"accepted": True})
-    async with sessions() as session:
-        saved = await session.scalar(select(Ndr).where(Ndr.awb == awb))
-    assert saved.customer_name == "New Customer"
-
-
-async def test_webhook_rejects_strangers_and_nonsense(api, sessions):
-    from app.security import webhook_token
-
-    assert (await api.post("/api/webhooks/tms/wrong", json={"awb": "DLV1"})).status_code == 404
-    url = f"/api/webhooks/tms/{webhook_token()}"
-    assert (await api.post(url, content="not json")).status_code == 400
-    assert (await api.post(url, json={"awb": "../../x"})).json() == {"accepted": False}
-    assert await count(sessions) == 0

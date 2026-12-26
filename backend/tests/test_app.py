@@ -11,6 +11,11 @@ def test_database_url_always_uses_the_async_driver(prefix):
     assert settings.database_url == "postgresql+asyncpg://u:p@host/db"
 
 
+def test_supabase_connections_are_encrypted():
+    url = "postgresql://u:p@x.pooler.supabase.com:5432/postgres"
+    assert Settings(_env_file=None, database_url=url).database_url.endswith("?ssl=require")
+
+
 async def test_health_reports_an_unreachable_database(monkeypatch):
     class BrokenEngine:
         def connect(self):

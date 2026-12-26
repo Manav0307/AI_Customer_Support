@@ -8,7 +8,7 @@ from sqlalchemy.exc import DBAPIError
 from test_conversations import ADDRESS, customer  # noqa: F401
 
 from app.config import get_settings
-from app.models import Conversation, Ndr, TmsWrite
+from app.models import Conversation, Ndr, Tenant, TmsWrite
 from app.security import chat_token
 from app.timeline import read_timeline
 
@@ -187,6 +187,8 @@ async def test_outreach_skips_what_the_desk_already_solved(customer):  # noqa: F
         for table in ("messages", "conversations"):
             await session.execute(text(f"DELETE FROM {table}"))
         await session.execute(update(Ndr).values(attempted_at=customer.clock["now"]))
+        connected = customer.clock["now"] - timedelta(days=1)
+        await session.execute(update(Tenant).values(created_at=connected))
     await desk_writes(customer, "rto", {})
     await customer.agent.start_outreach(customer.world.tenant.id)
     async with customer.sessions() as session:
@@ -201,12 +203,27 @@ async def test_outreach_contacts_open_shipments_once(customer):  # noqa: F811
         for table in ("messages", "conversations"):
             await session.execute(text(f"DELETE FROM {table}"))
         await session.execute(update(Ndr).values(attempted_at=customer.clock["now"]))
+        connected = customer.clock["now"] - timedelta(days=1)
+        await session.execute(update(Tenant).values(created_at=connected))
     for _ in range(2):
         await customer.agent.start_outreach(customer.world.tenant.id)
     async with customer.sessions() as session:
         chat = await session.scalar(select(Conversation))
         count = await session.scalar(text("SELECT count(*) FROM messages"))
     assert (chat.source, chat.state, count) == ("outreach", "collecting", 1)
+
+
+async def test_outreach_leaves_failures_from_before_we_connected(customer):  # noqa: F811
+    await customer.open("CUSTOMER_NOT_REACHABLE")
+    async with customer.sessions.begin() as session:
+        for table in ("messages", "conversations"):
+            await session.execute(text(f"DELETE FROM {table}"))
+        await session.execute(update(Ndr).values(attempted_at=customer.clock["now"]))
+        connected = customer.clock["now"] + timedelta(minutes=1)
+        await session.execute(update(Tenant).values(created_at=connected))
+    await customer.agent.start_outreach(customer.world.tenant.id)
+    async with customer.sessions() as session:
+        assert await session.scalar(select(Conversation)) is None
 
 
 async def test_only_demo_chats_show_their_timeline(customer, monkeypatch):  # noqa: F811

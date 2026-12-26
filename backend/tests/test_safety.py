@@ -302,3 +302,14 @@ async def test_database_errors_do_not_show_the_data(sessions):
     assert engine.sync_engine.hide_parameters
     async with sessions() as session:
         assert await session.scalar(text("SELECT 1")) == 1
+
+
+async def test_every_table_is_locked_against_public_data_apis(sessions):
+    async with sessions() as session:
+        open_tables = await session.scalars(
+            text(
+                "SELECT relname FROM pg_class WHERE relkind = 'r' AND NOT relrowsecurity "
+                "AND relnamespace = 'public'::regnamespace"
+            )
+        )
+        assert list(open_tables) == []

@@ -23,7 +23,7 @@ from app.agent.rules import Message, detect_language, read_message
 from app.agent.templates import date_name, say, slot_name
 from app.brands import BrandRules, read_rules
 from app.config import get_settings
-from app.models import AiCall, ChatMessage, Conversation, Ndr, OptOut, Proposal, TmsWrite
+from app.models import AiCall, ChatMessage, Conversation, Ndr, OptOut, Proposal, Tenant, TmsWrite
 from app.safety import makes_promise
 from app.security import fingerprint
 from app.timeline import record
@@ -173,9 +173,12 @@ class Agent:
             ndrs = await session.scalars(
                 select(Ndr)
                 .outerjoin(Conversation, Conversation.ndr_pk == Ndr.id)
+                .join(Tenant, Tenant.id == Ndr.tenant_id)
                 .where(
                     Ndr.tenant_id == tenant_id,
                     Ndr.attempted_at >= oldest,
+                    # The desk may already be working on what failed before we connected.
+                    Ndr.attempted_at >= Tenant.created_at,
                     Conversation.id.is_(None),
                 )
                 .order_by(Ndr.attempted_at.desc())

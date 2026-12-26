@@ -19,6 +19,7 @@ SENDERS = {
     "agent": ("agent", "Agent wrote"),
     "human": ("person", "Team member wrote"),
 }
+FOUND_BY = {"webhook": "Received by webhook", "poll": "Found by polling"}
 HOW_CONFIRMED = {
     "response": "The TMS confirmed it.",
     "found": "The TMS response was lost, but the shipment shows the change.",
@@ -54,6 +55,11 @@ async def read_timeline(session: AsyncSession, tenant_id: int, awb: str) -> list
         )
         for n in ndrs
     }  # fmt: skip
+    found = {
+        n.id: Entry(n.first_seen_at, "system", "received", FOUND_BY[n.found_by])
+        for n in ndrs
+        if n.found_by in FOUND_BY
+    }
     rows = await session.scalars(
         select(Event).where(Event.ndr_pk.in_([n.id for n in ndrs])).order_by(Event.id)
     )
@@ -70,7 +76,10 @@ async def read_timeline(session: AsyncSession, tenant_id: int, awb: str) -> list
     proposals = await load(Proposal, "proposal_id")
     writes = await load(TmsWrite, "write_id")
     # Our clock and the TMS clock differ, so order by failed delivery, not only by time.
-    steps = {ndr_id: [failure] for ndr_id, failure in failures.items()}
+    steps = {
+        ndr_id: [failure, *([found[ndr_id]] if ndr_id in found else [])]
+        for ndr_id, failure in failures.items()
+    }
     for event in events:
         data = event.data
         actor, title, detail = _describe(
