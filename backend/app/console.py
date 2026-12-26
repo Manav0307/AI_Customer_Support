@@ -12,14 +12,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import ColumnElement, Select, and_, case, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
 
 from app.agent import calendar
 from app.agent.service import Agent, StaffError
+from app.agent.templates import TONES, say
+from app.brands import Action, BrandRules, Language, Tone
 from app.desk import DeskUser, desk_user
 from app.metrics import Scope, read_metrics
-from app.models import ChatMessage, Conversation, Event, Ndr, TmsWrite
+from app.models import BrandSettings, ChatMessage, Conversation, Event, Ndr, TmsWrite
 from app.security import chat_token
 from app.timeline import read_timeline, record
 from app.tms.client import TmsError
@@ -363,6 +366,72 @@ async def metrics(
     scope = Scope(request.app.state.poll_tenant_id, brand, source)
     async with request.app.state.sessions() as session:
         return await read_metrics(session, scope, datetime.now(UTC), days)
+
+
+# Brand settings
+
+
+class BrandChange(BaseModel):
+    brand: str = Field(min_length=1, max_length=100)
+    tone: Tone
+    languages: set[Language] = Field(min_length=1)
+    actions: set[Action]
+
+
+@router.get("/brands")
+async def brands(request: Request) -> dict[str, Any]:
+    names = (await filter_options(request))["brands"]
+    async with request.app.state.sessions() as session:
+        saved = await session.scalars(
+            select(BrandSettings).where(BrandSettings.tenant_id == request.app.state.poll_tenant_id)
+        )
+        changed = {s.brand: s for s in saved}
+    default = BrandRules()
+
+    def shown(name: str) -> dict[str, Any]:
+        rules = changed.get(name)
+        return {
+            "brand": name,
+            "tone": rules.tone if rules else default.tone,
+            "languages": rules.languages if rules else default.languages,
+            "actions": rules.actions if rules else default.actions,
+            "updated_by": rules and rules.updated_by,
+            "updated_at": rules and rules.updated_at,
+        }
+
+    def example(tone: str) -> list[str]:
+        slot = {"date": "Monday, 28 December", "slot": "evening"}
+        hello = say("hello", "en", tone, name="Asha")
+        order = {"brand": "{brand}", "item": "Kurta"}  # the page fills in the name
+        return [
+            say("open_CUSTOMER_NOT_REACHABLE", "en", tone, hello=hello, **order),
+            f"{say('part_reattempt', 'en', tone, **slot)} {say('confirm_question', 'en', tone)}",
+            say("done_reattempt", "en", tone, **slot),
+        ]
+
+    return {"brands": [shown(n) for n in names], "examples": {t: example(t) for t in TONES}}
+
+
+@router.post("/brands")
+async def change_brand(body: BrandChange, request: Request, user: DeskUser) -> dict[str, bool]:
+    """Applies from the agent's next message, in open chats too."""
+    if body.brand not in (await filter_options(request))["brands"]:
+        raise HTTPException(404, "No such brand")
+    values = {
+        "tone": body.tone,
+        "languages": sorted(body.languages),
+        "actions": sorted(body.actions),
+        "updated_by": user,
+        "updated_at": datetime.now(UTC),
+    }
+    key = {"tenant_id": request.app.state.poll_tenant_id, "brand": body.brand}
+    async with request.app.state.sessions.begin() as session:
+        await session.execute(
+            insert(BrandSettings)
+            .values(**key, **values)
+            .on_conflict_do_update(index_elements=["tenant_id", "brand"], set_=values)
+        )
+    return {"ok": True}
 
 
 # Live updates

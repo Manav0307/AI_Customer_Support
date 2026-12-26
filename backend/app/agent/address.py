@@ -42,6 +42,7 @@ COMPLAINT = Phrases(
     नहीं था|தவறு|முழுமையாக இல்லை|sorry|maaf*|माफ*|மன்னிக்கவும்|change|update|please|hi|hello"""
 )
 LEAD = re.compile(
+    r"^\s*(?:it['’]?s|(?:i|we)\s+(?:live|stay)\s+(?:at|in))\s+|"
     r"^\s*(?:(?:it|this|the|my|our|new|full|correct|right|complete|actual|sahi|naya|pura|poora|mera|सही"
     r"|नया|पूरा|मेरा|சரியான|புதிய|முழு|என்)\s+)*(?:address|पता|முகவரி|it)?\s*(?:is|hai|है|:|-)?\s+",
     re.I,

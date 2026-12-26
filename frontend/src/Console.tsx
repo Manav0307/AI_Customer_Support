@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, api, query } from "./api";
+import { Brands } from "./Brands";
 import { Case } from "./Case";
 import { GROUPS, LANGUAGES, OUTCOMES, REASONS, SOURCES, ago, handoff, reason } from "./labels";
 import { Numbers, Summary } from "./Numbers";
+import { Avatar, Empty, Icon, Loading, Logo, type IconName } from "./ui";
 
 type Row = {
   id: number; awb: string; brand: string; reason_code: string; customer_name: string;
@@ -11,6 +13,7 @@ type Row = {
   group: string; updated_at: string; last_sender: string | null;
 };
 type List = { rows: Row[]; counts: Record<string, number>; total: number; page: number; per_page: number };
+const PAGES: [string, string, IconName][] = [["shipments", "Shipments", "box"], ["numbers", "Numbers", "chart"], ["brands", "Brands", "sliders"]];
 const NO_FILTERS = { brand: "", language: "", reason: "", source: "", q: "" };
 
 export function Console() {
@@ -22,8 +25,10 @@ export function Console() {
       (e: ApiError) => (e.status === 401 ? setUser(null) : setError(e.message)),
     );
   }, []);
-  if (error) return <main className="start"><p className="error" role="alert">{error}</p></main>;
-  if (user === undefined) return <main className="start"><p role="status">Loading…</p></main>;
+  useEffect(() => { document.title = "NDR desk · Dellivery"; }, []);
+  if (error || user === undefined) {
+    return <main className="gate"><div className="panel"><Logo>NDR desk</Logo><p role={error ? "alert" : "status"}>{error || "Loading…"}</p></div></main>;
+  }
   return user ? <Desk user={user} onLogout={() => setUser(null)} /> : <Login onLogin={setUser} />;
 }
 
@@ -43,14 +48,16 @@ function Login({ onLogin }: { onLogin: (name: string) => void }) {
     }
   }
   return (
-    <main className="start">
-      <h1>Operations console</h1>
-      <form onSubmit={submit}>
-        <label>Your name<input name="name" autoComplete="name" required minLength={2} maxLength={40} autoFocus /></label>
-        <label>Team password<input name="password" type="password" autoComplete="current-password" required /></label>
-        <button disabled={busy}>{busy ? "Logging in…" : "Log in"}</button>
+    <main className="gate">
+      <form className="panel" onSubmit={submit}>
+        <Logo>NDR desk</Logo>
+        <h1>Log in to the operations console</h1>
+        <label className="field">Your name<input name="name" autoComplete="name" required minLength={2} maxLength={40} autoFocus /></label>
+        <label className="field">Team password<input name="password" type="password" autoComplete="current-password" required /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="main wide" disabled={busy}>{busy ? "Logging in…" : "Log in"}</button>
+        <small>Your name is shown next to what you do, so the team knows who has a chat.</small>
       </form>
-      {error && <p className="error" role="alert">{error}</p>}
     </main>
   );
 }
@@ -82,31 +89,31 @@ function useLive(onLoggedOut: () => void) {
 
 function Desk({ user, onLogout }: { user: string; onLogout: () => void }) {
   const start = new URLSearchParams(location.search);
-  const [view, setView] = useState(start.get("view") === "numbers" ? "numbers" : "shipments");
+  const [view, setView] = useState(["numbers", "brands"].find((v) => v === start.get("view")) ?? "shipments");
   const [selected, setSelected] = useState<number | null>(Number(start.get("shipment")) || null);
   const [days, setDays] = useState(7);
   const { version, live } = useLive(onLogout);
 
   // A refresh or a shared link opens the same thing.
   useEffect(() => {
-    const now = query({ view: view === "numbers" ? view : "", shipment: selected ?? "" });
+    const now = query({ view: view === "shipments" ? "" : view, shipment: selected ?? "" });
     history.replaceState(null, "", now ? `/console?${now}` : "/console");
   }, [view, selected]);
 
   return (
     <div className="desk">
       <header className="bar">
-        <h1>Dellivery <span>NDR desk</span></h1>
+        <h1><Logo>NDR desk</Logo></h1>
         <nav aria-label="Pages">
-          {[["shipments", "Shipments"], ["numbers", "Numbers"]].map(([id, label]) => (
-            <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>{label}</button>
+          {PAGES.map(([id, label, icon]) => (
+            <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}><Icon name={icon} /> {label}</button>
           ))}
         </nav>
         <span className={live ? "live on" : "live"} role="status">{live ? "Live" : "Reconnecting…"}</span>
-        <span className="who">{user}</span>
-        <button className="quiet" onClick={() => api("/api/logout", {}).then(onLogout, onLogout)}>Log out</button>
+        <span className="who"><Avatar name={user} />{user}</span>
+        <button className="icon-button" aria-label="Log out" title="Log out" onClick={() => api("/api/logout", {}).then(onLogout, onLogout)}><Icon name="logout" /></button>
       </header>
-      {view === "numbers" ? (
+      {view === "brands" ? <Brands /> : view === "numbers" ? (
         <Numbers days={days} onDays={setDays} version={version} />
       ) : (
         <>
@@ -160,7 +167,7 @@ function Shipments({ user, version, selected, onSelect }: {
           ))}
         </div>
         <div className="filters">
-          <input type="search" placeholder="Search AWB or customer" aria-label="Search AWB or customer" value={filters.q} maxLength={60} onChange={(e) => filter("q", e.target.value)} />
+          <label className="search"><Icon name="search" size={16} /><input type="search" placeholder="Search AWB or customer" aria-label="Search AWB or customer" value={filters.q} maxLength={60} onChange={(e) => filter("q", e.target.value)} /></label>
           <Pick label="Brand" value={filters.brand} onChange={(v) => filter("brand", v)} options={options.brands.map((b) => [b, b])} />
           <Pick label="Language" value={filters.language} onChange={(v) => filter("language", v)} options={Object.entries(LANGUAGES)} />
           <Pick label="Reason" value={filters.reason} onChange={(v) => filter("reason", v)} options={[...new Set([...Object.keys(REASONS), ...options.reasons])].map((r) => [r, reason(r)])} />
@@ -168,13 +175,15 @@ function Shipments({ user, version, selected, onSelect }: {
           {filtered && <button className="quiet" onClick={() => { setFilters(NO_FILTERS); setPage(1); }}>Clear</button>}
         </div>
         {error && <p className="error" role="alert">{error}</p>}
-        {!list ? <p role="status" className="empty">Loading…</p> : list.rows.length === 0 ? (
-          <p className="empty">
-            {filtered ? "No shipments match these filters." : group === "needs_human" ? "Nobody is waiting for a person." : "No shipments here."}
-          </p>
+        {!list ? <div className="scroll"><Loading rows={9} /></div> : list.rows.length === 0 ? (
+          <div className="scroll">
+            {filtered ? <Empty icon="search"><p>No shipments match these filters.</p></Empty>
+              : group === "needs_human" ? <Empty icon="check"><p>Nobody is waiting for a person.</p></Empty>
+              : <Empty icon="box"><p>No shipments here.</p></Empty>}
+          </div>
         ) : (
           <div className="scroll">
-            <table>
+            <table className="cards">
               <thead><tr><th>Shipment</th><th>Customer</th><th>Why it failed</th><th>Status</th><th>Updated</th></tr></thead>
               <tbody>
                 {list.rows.map((r) => (
@@ -183,7 +192,7 @@ function Shipments({ user, version, selected, onSelect }: {
                       <button className="link" aria-label={`Open ${r.awb}`} onClick={(e) => { e.stopPropagation(); onSelect(r.id); }}>{r.awb}</button>
                       <small>{r.brand}</small>
                     </td>
-                    <td>{r.customer_name}<small>{LANGUAGES[r.language ?? r.preferred_language ?? "unknown"]}</small></td>
+                    <td><div className="person"><Avatar name={r.customer_name} /><div>{r.customer_name}<small>{LANGUAGES[r.language ?? r.preferred_language ?? "unknown"]}</small></div></div></td>
                     <td>{reason(r.reason_code)}</td>
                     <td><Status row={r} user={user} /></td>
                     <td className="nowrap">{ago(r.updated_at)}</td>

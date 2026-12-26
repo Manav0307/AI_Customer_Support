@@ -32,9 +32,11 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -e ".[dev]"
-      - run: ruff check .
-      - run: ruff format --check .
+      - run: ruff check --config pyproject.toml . ../evals
+      - run: ruff format --check --config pyproject.toml . ../evals
       - run: pytest -q
+      # Saved AI answers, so no key is needed. Fails on any unsafe conversation.
+      - run: python ../evals/run.py
 
   image:
     runs-on: ubuntu-latest

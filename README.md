@@ -2,7 +2,7 @@
 
 An AI agent that contacts customers after a failed delivery, fixes the problem in their language and updates the transport system (TMS).
 
-**Status:** Phases 0 to 6 complete: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, write-back with a timeline per shipment, [safety](docs/safety.md), and the operations console. See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) and [TMS notes](docs/tms-notes.md).
+**Status:** Phases 0 to 7 complete: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, write-back with a timeline per shipment, [safety](docs/safety.md), the operations console, brand settings, and an [evaluation with the cost per rescue](docs/evaluation.md). See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) and [TMS notes](docs/tms-notes.md).
 
 ## Run it
 You need Docker.
@@ -39,6 +39,8 @@ cd backend
 pytest
 ruff check .
 ```
+
+To play all evaluation conversations and rewrite `evals/report.md`, run `python evals/run.py` from the main folder.
 
 For the frontend, run `npm install` and `npm run dev` in `frontend/`. It expects the app on port 8010.
 

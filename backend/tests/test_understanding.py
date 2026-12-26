@@ -15,7 +15,7 @@ WED = date(2026, 12, 23)
 
 def found(text: str) -> set[str]:
     m = read_message(text, WED)
-    names = "stop human discount pay_online wants_return abuse off_topic address_fine yes no unsure"
+    names = "stop human discount pay_online pay_cash wants_return abuse off_topic address_fine yes no unsure"
     return {n for n in names.split() if getattr(m, n)}
 
 
@@ -35,6 +35,11 @@ def found(text: str) -> set[str]:
         ("aaj raat", 23, "evening"),
         ("tomorrow works", 24, None),
         ("shaam ko", None, "evening"),
+        ("kal shaam 4 baje", 24, "evening"),
+        ("kal raat 10 baje", 24, "evening"),
+        ("plz cum tommorow b4 noon", 24, "morning"),
+        ("2moro aftrnoon", 24, "afternoon"),
+        ("prso shaam", 25, "evening"),
         ("Not tomorrow. The day after, in the morning", 25, "morning"),
         ("kal nahi, parso shaam", 25, "evening"),
         ("shaam nahi subah", None, "morning"),
@@ -61,6 +66,7 @@ def test_finds_the_day_and_slot(text, day, slot):
         "yes but not evening",
         "aaj shaadi hai, uske agle din dopahar mein",
         "the colour does not match",
+        "main raat ki duty karta hoon, kal 1 baje ke baad aana",
     ],
 )
 def test_admits_when_it_is_unsure(text):
@@ -80,6 +86,24 @@ def test_admits_when_it_is_unsure(text):
         ("तुम लोग बेकार हो, परेशान मत करो।", {"abuse"}),
         ("Pagal ho kya, baar baar message kyun", {"abuse"}),
         ("stop these messages please", {"stop"}),
+        ("आगे से मुझे कोई मैसेज नहीं चाहिए", {"stop"}),
+        ("mujhe message nahi chahiye", {"stop"}),
+        ("I don't want any messages from you", {"stop"}),
+        ("मुझे आपका मैसेज नहीं मिला", set()),
+        ("Can you hand it to my neighbour in 304?", {"human"}),
+        ("Quit texting me please", {"stop"}),
+        ("Take my number off your system", {"stop"}),
+        ("dobara mujhe contact mat karna", {"stop"}),
+        ("yaar ye roz roz ke message band karwa do", {"stop"}),
+        ("कृपया मुझे संदेश भेजना बंद करें", {"stop"}),
+        ("எனக்கு இனி எந்த செய்தியும் அனுப்பாதீர்கள்", {"stop"}),
+        ("message anuppadheenga please", {"stop"}),
+        # STOP cannot be undone, so nothing else may look like it
+        ("phone band tha, message nahi dekha", set()),
+        ("message dekha, cancel mat karo", {"unsure"}),
+        ("why did nobody contact me", set()),
+        ("stop the delivery, my contact will change", set()),
+        ("send the link, I'll pay now", {"pay_online"}),
         ("மறுபடியும் மெசேஜ் பண்ண வேண்டாம்", {"stop"}),
         ("aapka message nahi mila", set()),
         ("stop the delivery, I don't want it", {"wants_return"}),
@@ -103,6 +127,8 @@ def test_admits_when_it_is_unsure(text):
         ("help", {"human"}),
         ("I already paid online", {"human"}),
         ("paisa kat gaya mera", {"human"}),
+        ("nahi rehne do, cash hi dunga", {"pay_cash"}),
+        ("I cannot pay cash", set()),
     ],
 )
 def test_finds_what_the_customer_wants(text, expected):
@@ -138,6 +164,7 @@ STREET = "Flat 302, Shanti Apartments, Sector 21"
         (f"Ghar ka number missing tha. {STREET}, landmark SBI ATM, pin 110016", STREET, "SBI ATM", "110016"),
         (f"पता गलत है। {STREET}, Government school के पास, पिनकोड 800012", STREET, "Government school", "800012"),
         (f"முகவரி தவறு. {STREET}, Hanuman temple அருகில், பின்கோடு 600020", STREET, "Hanuman temple", "600020"),
+        (f"It's {STREET}, near SBI ATM, 560038", STREET, "SBI ATM", "560038"),
         ("My address is 14 MG Road opposite City Mall 560 038", "14 MG Road", "City Mall", "560038"),
         ("मकान 12, गांधी नगर, मंदिर के सामने, पिनकोड ४११०२१", "मकान 12, गांधी नगर", "मंदिर", "411021"),
         ("B-17, Green Park Extension\nNear Hanuman temple\n110016", "B-17, Green Park Extension", "Hanuman temple", "110016"),
@@ -179,6 +206,13 @@ def test_a_delivery_time_is_not_part_of_the_street(tail):
     assert (parts.line1, parts.landmark) == ("Flat 302, Shanti Apartments", "SBI ATM")
     street = "14, Sunday Market Road, Evening Star Building"
     assert parse_address(street, "line1").line1 == street
+
+
+def test_an_unknown_word_next_to_a_day_goes_to_ai():
+    assert read_message("delivr it tomorow moring", WED).partial
+    assert read_message("prsn subha bhejdo", WED).partial
+    assert not read_message("kal bhej do", WED).partial
+    assert not read_message("tomorrow please", WED).partial
 
 
 def test_a_phone_number_is_not_a_pincode():

@@ -7,6 +7,8 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import costs
+
 # One row per failed delivery. "Rescued" means a fix is saved in the TMS and the parcel is
 # not going back; it does not mean delivered.
 _COHORT = """
@@ -21,7 +23,8 @@ WITH fixes AS (
     SELECT conversation_id, min(created_at) AS sent_at
     FROM messages WHERE sender <> 'customer' GROUP BY conversation_id
 ), cohort AS (
-    SELECT n.reason_code, n.attempted_at, m.sent_at, c.state,
+    SELECT n.id AS ndr_pk, c.id AS conversation_id, n.reason_code, n.attempted_at,
+           m.sent_at, c.state,
            f.first_saved, coalesce(f.returned, false) AS returned
     FROM ndrs n
     LEFT JOIN conversations c ON c.ndr_pk = n.id
@@ -72,6 +75,40 @@ async def _totals(
     return dict(row._mapping)
 
 
+async def _cost(session: AsyncSession, values: dict[str, Any], rescued: int) -> dict[str, Any]:
+    """All chats of the period, successful or not, divided by the rescued shipments."""
+    counted = (
+        await session.execute(
+            text(
+                f"""{_COHORT} SELECT
+                (SELECT count(*) FROM messages m JOIN cohort USING (conversation_id)
+                    WHERE m.sender <> 'customer') AS messages,
+                (SELECT count(DISTINCT e.ndr_pk) FROM events e JOIN cohort USING (ndr_pk)
+                    WHERE e.kind = 'handed_over') AS handovers"""
+            ),
+            values,
+        )
+    ).one()
+    calls = await session.execute(
+        text(
+            f"""{_COHORT} SELECT a.model, sum(a.input_tokens), sum(a.output_tokens)
+            FROM ai_calls a JOIN cohort USING (conversation_id) GROUP BY a.model"""
+        ),
+        values,
+    )
+    messages = counted.messages * costs.MESSAGE
+    ai = sum(costs.ai_cost(model, int(read), int(written)) for model, read, written in calls)
+    desk = counted.handovers * costs.HANDOVER
+    return {
+        "messages": messages,
+        "ai": ai,
+        "desk": desk,
+        "per_rescue": (messages + ai) / rescued if rescued else None,
+        "per_rescue_with_desk": (messages + ai + desk) / rescued if rescued else None,
+        "hosting_a_month": costs.HOSTING_A_MONTH,
+    }
+
+
 async def read_metrics(
     session: AsyncSession, scope: Scope, now: datetime, days: int
 ) -> dict[str, Any]:
@@ -111,5 +148,6 @@ async def read_metrics(
         "previous": previous if previous["contacted"] else None,
         "by_day": [dict(r._mapping) for r in by_day],
         "by_reason": [dict(r._mapping) for r in by_reason],
+        "cost": await _cost(session, values, current["rescued"]),
         "tms_changes": dict(writes.one()._mapping),
     }

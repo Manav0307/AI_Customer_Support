@@ -81,6 +81,20 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - **Changing a booked slot** needs a second click, because the TMS records another booking. We first check that the TMS still shows our own booking. If it doesn't, we stop. The old write is marked `replaced`; if the TMS refuses the new one, the old one stays valid.
 - Handing back continues with the agent's next question, or closes the chat if a slot or return is already saved.
 
+## Reply buttons
+- The customer chat offers likely answers as buttons, such as "Yes" or "Monday evening". They come from `app/agent/suggestions.py`.
+- A tap sends plain text, so buttons and typing follow the same path and the same checks.
+- Every button text works without AI, in all four languages, and offers only slots that can be booked. Tests check this.
+- Addresses have no buttons, because the customer must type them.
+
+## Brand settings
+- Each brand has a tone (neutral, friendly or formal), the languages the agent writes, and the actions it may take.
+- Settings only narrow the agent. STOP, privacy, the ban on promises and the clear yes are not settings.
+- An action that is not allowed goes to a person. If online payment is off, the agent says so and offers a slot instead.
+- The limit is checked before we ask and again after the yes, in case it changed in between.
+- The agent still understands every language, and replies in the closest one the brand allows.
+- Settings belong to one TMS account, so test accounts always use the defaults.
+
 ## AI contract
 - **Input:** the masked latest message and our last question.
 - **Output:** intent, day, slot and language. Nothing else is accepted.
@@ -89,7 +103,7 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 
 ## Database
 - `tenants`: TMS connection with encrypted key
-- `brands`: tone, allowed actions and languages
+- `brand_settings`: tone, allowed actions and languages; no row means the defaults
 - `ndrs`: failed deliveries loaded from the TMS
 - `conversations`, `messages`: state, language, owner and chat history
 - `proposals`: exactly what the customer was asked to confirm
@@ -108,6 +122,7 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - `POST /api/conversations/{id}/takeover`, `/messages`, `/changes`, `/handback`, `/finish`: human actions
 - `POST /api/shipments/{id}/contact`, `/phone`: start a chat by hand, show a phone number
 - `POST /api/login`, `POST /api/logout`, `GET /api/me`: console login
+- `GET /api/brands`, `POST /api/brands`: brand settings
 - `GET /api/stream`: tells open consoles that something changed, so they reload
 - `GET /api/demo/timeline/{token}`: a demo chat's timeline; never for real customers
 - `GET /health`: service check
@@ -120,7 +135,7 @@ Every number covers deliveries that **failed** in the chosen period, so the numb
 - **Resolved:** contacted shipments with an outcome saved in the TMS, including RTO.
 - **Rescued %:** shipments with a re-attempt, address fix or prepaid switch saved in the TMS and no return, divided by contacted.
 - **Time to resolve:** median time from the failed attempt to the saved outcome.
-- **Cost per rescue** (Phase 7): total cost, including unsuccessful chats, divided by rescued shipments.
+- **Cost per rescue:** messages and AI for all chats, successful or not, at paid prices, divided by rescued shipments. Hosting and desk time are shown separately. Prices are in `app/costs.py`; the reasoning is in [evaluation.md](evaluation.md).
 
 ## Still to confirm
 - The webhook format, after the first deployment.

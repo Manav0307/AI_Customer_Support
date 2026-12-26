@@ -8,42 +8,48 @@ from datetime import date
 LANGUAGES = ("en", "hi", "hinglish", "ta")
 
 TEXT: dict[str, dict[str, str]] = {
+    "hello": {
+        "en": "Hi {name}",
+        "hi": "नमस्ते {name}",
+        "hinglish": "Hi {name}",
+        "ta": "வணக்கம் {name}",
+    },
     # Openings, one per failure reason
     "open_CUSTOMER_NOT_REACHABLE": {
-        "en": "Hi {name}, this is Dellivery about your {brand} order ({item}). We tried to deliver it but could not reach you. Which day and time suits you: morning, afternoon or evening?",
-        "hi": "नमस्ते {name}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। हम डिलीवरी के लिए आए थे, पर आपसे संपर्क नहीं हो पाया। किस दिन और किस समय आएँ: सुबह, दोपहर या शाम?",
-        "hinglish": "Hi {name}, Dellivery se aapke {brand} order ({item}) ke baare mein. Hum delivery ke liye aaye the, par aapse contact nahi ho paya. Kis din aur kis time aayein: subah, dopahar ya shaam?",
-        "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். டெலிவரிக்கு வந்தோம், ஆனால் உங்களைத் தொடர்புகொள்ள முடியவில்லை. எந்த நாள், எந்த நேரம் வரலாம்: காலை, மதியம் அல்லது மாலை?",
+        "en": "{hello}, this is Dellivery about your {brand} order ({item}). We tried to deliver it but could not reach you. Which day and time suits you: morning, afternoon or evening?",
+        "hi": "{hello}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। हम डिलीवरी के लिए आए थे, पर आपसे संपर्क नहीं हो पाया। किस दिन और किस समय आएँ: सुबह, दोपहर या शाम?",
+        "hinglish": "{hello}, Dellivery se aapke {brand} order ({item}) ke baare mein. Hum delivery ke liye aaye the, par aapse contact nahi ho paya. Kis din aur kis time aayein: subah, dopahar ya shaam?",
+        "ta": "{hello}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். டெலிவரிக்கு வந்தோம், ஆனால் உங்களைத் தொடர்புகொள்ள முடியவில்லை. எந்த நாள், எந்த நேரம் வரலாம்: காலை, மதியம் அல்லது மாலை?",
     },
     "open_ADDRESS_ISSUE": {
-        "en": "Hi {name}, this is Dellivery about your {brand} order ({item}). Our courier could not find your address. Please send your house number and street, a landmark and the 6-digit pincode.",
-        "hi": "नमस्ते {name}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। हमारे कूरियर को आपका पता नहीं मिला। कृपया मकान नंबर और गली, एक लैंडमार्क और 6 अंकों का पिनकोड भेजें।",
-        "hinglish": "Hi {name}, Dellivery se aapke {brand} order ({item}) ke baare mein. Hamare courier ko aapka address nahi mila. Please ghar ka number aur street, ek landmark aur 6 digit ka pincode bhejein.",
-        "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். எங்கள் கூரியரால் உங்கள் முகவரியைக் கண்டுபிடிக்க முடியவில்லை. வீட்டு எண் மற்றும் தெரு, ஒரு அடையாள இடம், 6 இலக்க பின்கோடு ஆகியவற்றை அனுப்புங்கள்.",
+        "en": "{hello}, this is Dellivery about your {brand} order ({item}). Our courier could not find your address. Please send your house number and street, a landmark and the 6-digit pincode.",
+        "hi": "{hello}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। हमारे कूरियर को आपका पता नहीं मिला। कृपया मकान नंबर और गली, एक लैंडमार्क और 6 अंकों का पिनकोड भेजें।",
+        "hinglish": "{hello}, Dellivery se aapke {brand} order ({item}) ke baare mein. Hamare courier ko aapka address nahi mila. Please ghar ka number aur street, ek landmark aur 6 digit ka pincode bhejein.",
+        "ta": "{hello}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். எங்கள் கூரியரால் உங்கள் முகவரியைக் கண்டுபிடிக்க முடியவில்லை. வீட்டு எண் மற்றும் தெரு, ஒரு அடையாள இடம், 6 இலக்க பின்கோடு ஆகியவற்றை அனுப்புங்கள்.",
     },
     "open_FUTURE_DELIVERY_REQUESTED": {
-        "en": "Hi {name}, this is Dellivery about your {brand} order ({item}). You asked us to deliver later. Which day and time suits you: morning, afternoon or evening?",
-        "hi": "नमस्ते {name}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। आपने बाद में डिलीवरी के लिए कहा था। किस दिन और किस समय आएँ: सुबह, दोपहर या शाम?",
-        "hinglish": "Hi {name}, Dellivery se aapke {brand} order ({item}) ke baare mein. Aapne baad mein delivery ke liye kaha tha. Kis din aur kis time aayein: subah, dopahar ya shaam?",
-        "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். பிறகு டெலிவரி செய்யச் சொன்னீர்கள். எந்த நாள், எந்த நேரம் வரலாம்: காலை, மதியம் அல்லது மாலை?",
+        "en": "{hello}, this is Dellivery about your {brand} order ({item}). You asked us to deliver later. Which day and time suits you: morning, afternoon or evening?",
+        "hi": "{hello}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। आपने बाद में डिलीवरी के लिए कहा था। किस दिन और किस समय आएँ: सुबह, दोपहर या शाम?",
+        "hinglish": "{hello}, Dellivery se aapke {brand} order ({item}) ke baare mein. Aapne baad mein delivery ke liye kaha tha. Kis din aur kis time aayein: subah, dopahar ya shaam?",
+        "ta": "{hello}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். பிறகு டெலிவரி செய்யச் சொன்னீர்கள். எந்த நாள், எந்த நேரம் வரலாம்: காலை, மதியம் அல்லது மாலை?",
     },
     "open_CUSTOMER_REFUSED": {
-        "en": "Hi {name}, this is Dellivery about your {brand} order ({item}). Our courier noted that the parcel was not accepted. Would you like us to deliver it again, or return it to the seller?",
-        "hi": "नमस्ते {name}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। कूरियर के अनुसार पार्सल नहीं लिया गया। क्या हम इसे दोबारा लाएँ, या विक्रेता को वापस भेज दें?",
-        "hinglish": "Hi {name}, Dellivery se aapke {brand} order ({item}) ke baare mein. Courier ke hisaab se parcel nahi liya gaya. Kya hum ise dobara layein, ya seller ko wapas bhej dein?",
-        "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். பார்சல் ஏற்கப்படவில்லை என்று கூரியர் தெரிவித்தார். மீண்டும் கொண்டு வரலாமா, அல்லது விற்பனையாளருக்குத் திருப்பி அனுப்பலாமா?",
+        "en": "{hello}, this is Dellivery about your {brand} order ({item}). Our courier noted that the parcel was not accepted. Would you like us to deliver it again, or return it to the seller?",
+        "hi": "{hello}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। कूरियर के अनुसार पार्सल नहीं लिया गया। क्या हम इसे दोबारा लाएँ, या विक्रेता को वापस भेज दें?",
+        "hinglish": "{hello}, Dellivery se aapke {brand} order ({item}) ke baare mein. Courier ke hisaab se parcel nahi liya gaya. Kya hum ise dobara layein, ya seller ko wapas bhej dein?",
+        "ta": "{hello}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். பார்சல் ஏற்கப்படவில்லை என்று கூரியர் தெரிவித்தார். மீண்டும் கொண்டு வரலாமா, அல்லது விற்பனையாளருக்குத் திருப்பி அனுப்பலாமா?",
     },
     "open_COD_NOT_READY": {
-        "en": "Hi {name}, this is Dellivery about your {brand} order ({item}). Cash of ₹{amount} was not ready at delivery. Would you like to pay online, or have us come again on another day?",
-        "hi": "नमस्ते {name}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। डिलीवरी के समय ₹{amount} नकद तैयार नहीं थे। क्या आप ऑनलाइन भुगतान करेंगे, या हम किसी और दिन आएँ?",
-        "hinglish": "Hi {name}, Dellivery se aapke {brand} order ({item}) ke baare mein. Delivery ke time ₹{amount} cash ready nahi tha. Kya aap online pay karenge, ya hum kisi aur din aayein?",
-        "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். டெலிவரி நேரத்தில் ₹{amount} பணம் தயாராக இல்லை. ஆன்லைனில் செலுத்துகிறீர்களா, அல்லது வேறொரு நாள் வரலாமா?",
+        "en": "{hello}, this is Dellivery about your {brand} order ({item}). Cash of ₹{amount} was not ready at delivery. Would you like to pay online, or have us come again on another day?",
+        "hi": "{hello}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। डिलीवरी के समय ₹{amount} नकद तैयार नहीं थे। क्या आप ऑनलाइन भुगतान करेंगे, या हम किसी और दिन आएँ?",
+        "hinglish": "{hello}, Dellivery se aapke {brand} order ({item}) ke baare mein. Delivery ke time ₹{amount} cash ready nahi tha. Kya aap online pay karenge, ya hum kisi aur din aayein?",
+        "ta": "{hello}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். டெலிவரி நேரத்தில் ₹{amount} பணம் தயாராக இல்லை. ஆன்லைனில் செலுத்துகிறீர்களா, அல்லது வேறொரு நாள் வரலாமா?",
     },
     "open_OTHER": {
-        "en": "Hi {name}, this is Dellivery about your {brand} order ({item}). We could not deliver it. Would you like us to come again? If yes, which day and time suits you: morning, afternoon or evening?",
-        "hi": "नमस्ते {name}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। हम इसे डिलीवर नहीं कर पाए। क्या हम दोबारा आएँ? अगर हाँ, तो किस दिन और किस समय: सुबह, दोपहर या शाम?",
-        "hinglish": "Hi {name}, Dellivery se aapke {brand} order ({item}) ke baare mein. Hum ise deliver nahi kar paye. Kya hum dobara aayein? Agar haan, to kis din aur kis time: subah, dopahar ya shaam?",
-        "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். எங்களால் டெலிவரி செய்ய முடியவில்லை. மீண்டும் வரலாமா? ஆம் என்றால், எந்த நாள், எந்த நேரம்: காலை, மதியம் அல்லது மாலை?",
+        "en": "{hello}, this is Dellivery about your {brand} order ({item}). We could not deliver it. Would you like us to come again? If yes, which day and time suits you: morning, afternoon or evening?",
+        "hi": "{hello}, मैं Dellivery से आपके {brand} ऑर्डर ({item}) के बारे में लिख रहा हूँ। हम इसे डिलीवर नहीं कर पाए। क्या हम दोबारा आएँ? अगर हाँ, तो किस दिन और किस समय: सुबह, दोपहर या शाम?",
+        "hinglish": "{hello}, Dellivery se aapke {brand} order ({item}) ke baare mein. Hum ise deliver nahi kar paye. Kya hum dobara aayein? Agar haan, to kis din aur kis time: subah, dopahar ya shaam?",
+        "ta": "{hello}, உங்கள் {brand} ஆர்டர் ({item}) பற்றி Dellivery-யிலிருந்து எழுதுகிறோம். எங்களால் டெலிவரி செய்ய முடியவில்லை. மீண்டும் வரலாமா? ஆம் என்றால், எந்த நாள், எந்த நேரம்: காலை, மதியம் அல்லது மாலை?",
     },
     "stop_hint": {
         "en": "Reply STOP to get no more messages.",
@@ -224,6 +230,12 @@ TEXT: dict[str, dict[str, str]] = {
         "hinglish": "Main yahan discount ya refund nahi de sakta.",
         "ta": "இங்கே தள்ளுபடி அல்லது பணம் திருப்பித் தர என்னால் முடியாது.",
     },
+    "no_prepaid": {
+        "en": "Online payment is not available for this order. Please keep cash ready.",
+        "hi": "इस ऑर्डर के लिए ऑनलाइन भुगतान उपलब्ध नहीं है। कृपया नकद तैयार रखें।",
+        "hinglish": "Is order ke liye online payment available nahi hai. Please cash ready rakhein.",
+        "ta": "இந்த ஆர்டருக்கு ஆன்லைன் கட்டணம் இல்லை. பணத்தைத் தயாராக வைத்திருங்கள்.",
+    },
     "redirect": {
         "en": "I can only help with your parcel here.",
         "hi": "मैं यहाँ केवल आपके पार्सल में मदद कर सकता हूँ।",
@@ -268,6 +280,76 @@ TEXT: dict[str, dict[str, str]] = {
     },
 }  # fmt: skip
 
+# Only the wording around the facts changes with the tone. Dates, addresses, amounts and the
+# rules on promises and STOP read the same for every brand.
+TONES: dict[str, dict[str, dict[str, str]]] = {
+    "neutral": {},
+    "friendly": {
+        "hello": {
+            "en": "Hey {name} 👋",
+            "hi": "नमस्ते {name} 👋",
+            "hinglish": "Hey {name} 👋",
+            "ta": "வணக்கம் {name} 👋",
+        },
+        "confirm_question": {
+            "en": "Shall we go ahead? Just reply YES.",
+            "hi": "क्या हम आगे बढ़ें? बस हाँ लिख दीजिए।",
+            "hinglish": "Aage badhein? Bas HAAN likh dijiye.",
+            "ta": "இப்படியே செய்யலாமா? ஆம் என்று அனுப்புங்கள் போதும்.",
+        },
+        "done_reattempt": {
+            "en": "All set! 🎉 Your parcel is booked for {date}, {slot}. Please keep your phone reachable.",
+            "hi": "हो गया! 🎉 आपका पार्सल {date}, {slot} के लिए बुक है। कृपया फ़ोन चालू रखें।",
+            "hinglish": "Ho gaya! 🎉 Aapka parcel {date}, {slot} ke liye book hai. Please phone on rakhein.",
+            "ta": "முடிந்தது! 🎉 உங்கள் பார்சல் {date}, {slot} என பதிவு செய்யப்பட்டது. தொலைபேசியை ஆன் செய்து வைத்திருங்கள்.",
+        },
+        "unclear": {
+            "en": "Oops, I did not get that.",
+            "hi": "अरे, मैं यह समझ नहीं पाया।",
+            "hinglish": "Oops, main yeh samajh nahi paya.",
+            "ta": "அச்சோ, எனக்குப் புரியவில்லை.",
+        },
+        "thanks": {
+            "en": "Thank you! 😊",
+            "hi": "धन्यवाद! 😊",
+            "hinglish": "Thank you! 😊",
+            "ta": "நன்றி! 😊",
+        },
+    },
+    "formal": {
+        "hello": {
+            "en": "Dear {name}",
+            "hi": "आदरणीय {name} जी",
+            "hinglish": "Namaste {name} ji",
+            "ta": "மதிப்பிற்குரிய {name}",
+        },
+        "confirm_question": {
+            "en": "Kindly reply YES to confirm that this is correct.",
+            "hi": "यदि यह सही है, तो पुष्टि के लिए कृपया हाँ लिखें।",
+            "hinglish": "Agar yeh sahi hai, to kripya HAAN likhkar confirm karein.",
+            "ta": "இது சரியாக இருந்தால், உறுதிசெய்ய ஆம் என்று அனுப்பவும்.",
+        },
+        "done_reattempt": {
+            "en": "Your delivery is confirmed for {date}, {slot}. Kindly keep your phone reachable.",
+            "hi": "आपकी डिलीवरी {date}, {slot} के लिए निश्चित हो गई है। कृपया अपना फ़ोन चालू रखें।",
+            "hinglish": "Aapki delivery {date}, {slot} ke liye confirm ho gayi hai. Kripya apna phone on rakhein.",
+            "ta": "உங்கள் டெலிவரி {date}, {slot} என உறுதி செய்யப்பட்டது. தயவுசெய்து தொலைபேசியை ஆன் செய்து வைத்திருக்கவும்.",
+        },
+        "unclear": {
+            "en": "We apologise, we could not understand your message.",
+            "hi": "क्षमा कीजिए, हम आपका संदेश समझ नहीं पाए।",
+            "hinglish": "Maaf kijiye, hum aapka message samajh nahi paye.",
+            "ta": "மன்னிக்கவும், உங்கள் செய்தி எங்களுக்குப் புரியவில்லை.",
+        },
+        "thanks": {
+            "en": "Thank you for your time.",
+            "hi": "आपके समय के लिए धन्यवाद।",
+            "hinglish": "Aapke samay ke liye dhanyavaad.",
+            "ta": "உங்கள் நேரத்திற்கு நன்றி.",
+        },
+    },
+}  # fmt: skip
+
 SLOT_NAMES = {
     "en": {"morning": "morning", "afternoon": "afternoon", "evening": "evening"},
     "hi": {"morning": "सुबह", "afternoon": "दोपहर", "evening": "शाम"},
@@ -286,8 +368,8 @@ MONTH_NAMES = {
 }  # fmt: skip
 
 
-def say(key: str, language: str, **values: object) -> str:
-    return TEXT[key][language].format(**values)
+def say(key: str, language: str, tone: str = "neutral", **values: object) -> str:
+    return TONES[tone].get(key, TEXT[key])[language].format(**values)
 
 
 def slot_name(slot: str, language: str) -> str:

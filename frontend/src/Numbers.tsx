@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, query } from "./api";
-import { SOURCES, duration, fullDay, percent, reason } from "./labels";
+import { Loading } from "./ui";
+import { SOURCES, duration, fullDay, percent, reason, rupees } from "./labels";
 
 type Counts = { failed: number; contacted: number; resolved: number; rescued: number };
 type Totals = Counts & {
@@ -9,6 +10,10 @@ type Totals = Counts & {
 type Metrics = {
   days: number; current: Totals; previous: Totals | null;
   by_day: (Counts & { day: string })[]; by_reason: (Counts & { reason_code: string })[];
+  cost: {
+    messages: number; ai: number; desk: number; per_rescue: number | null; per_rescue_with_desk: number | null;
+    hosting_a_month: number;
+  };
   tms_changes: { waiting: number; refused: number };
 };
 type Props = { days: number; onDays: (days: number) => void; version: string };
@@ -44,6 +49,7 @@ export function Summary({ days, onDays, version }: Props) {
     ["Contacted", c ? c.contacted.toLocaleString("en-IN") : "–"],
     ["Resolved", c ? c.resolved.toLocaleString("en-IN") : "–"],
     ["Rescued", c ? percent(c.rescued, c.contacted) : "–"],
+    ["Cost per rescue", rupees(data?.cost.per_rescue ?? null)],
     ["Time to resolve", c ? duration(c.seconds_from_failure) : "–"],
   ];
   return (
@@ -57,7 +63,7 @@ export function Summary({ days, onDays, version }: Props) {
 export function Numbers({ days, onDays, version }: Props) {
   const [source, setSource] = useState("");
   const { data, error } = useMetrics(days, version, source);
-  if (!data) return <p className="empty" role="status">{error || "Loading…"}</p>;
+  if (!data) return error ? <p className="error" role="alert">{error}</p> : <Loading rows={5} />;
   const { current: c, previous: p } = data;
   const rate = (t: Counts) => (t.contacted ? (100 * t.rescued) / t.contacted : 0);
   const versus = (now: number, before: number, unit = "") => {
@@ -69,6 +75,7 @@ export function Numbers({ days, onDays, version }: Props) {
     ["Contacted", c.contacted.toLocaleString("en-IN"), `We sent a message. ${percent(c.contacted_in_time, c.contacted)} within 30 minutes of the failure`, p ? versus(c.contacted, p.contacted) : ""],
     ["Resolved", c.resolved.toLocaleString("en-IN"), "An outcome is saved in the TMS, including returns", p ? versus(c.resolved, p.resolved) : ""],
     ["Rescued", percent(c.rescued, c.contacted), `${c.rescued} of ${c.contacted} contacted: a fix is saved and the parcel is not going back`, p ? versus(rate(c), rate(p), " points") : ""],
+    ["Cost per rescue", rupees(data.cost.per_rescue), `Messages ${rupees(data.cost.messages)} and AI ${rupees(data.cost.ai)} for all chats, at paid prices. With the team's time: ${rupees(data.cost.per_rescue_with_desk)}`, ""],
     ["Time to resolve", duration(c.seconds_from_failure), `Median, from failed delivery to saved outcome. From our first message: ${duration(c.seconds_from_contact)}`, ""],
   ];
   return (
@@ -93,6 +100,7 @@ export function Numbers({ days, onDays, version }: Props) {
       <p className="foot">
         Opted out: {c.opted_out}. TMS changes still being saved: {data.tms_changes.waiting}. Refused by the TMS or stopped by our check: {data.tms_changes.refused}.
         Rescued means a fix is saved, not that the parcel has arrived. Days are in Indian time.
+        Today we use free plans, so nothing is billed. Paid hosting would add about ₹{Math.round(data.cost.hosting_a_month).toLocaleString("en-IN")} a month at any volume. The team's time is our estimate: 5 minutes per chat passed on.
       </p>
     </main>
   );

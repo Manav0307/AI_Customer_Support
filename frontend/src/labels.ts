@@ -42,6 +42,10 @@ const HANDOFFS: Record<string, string> = {
   after_booking: "Question after booking",
   message_during_update: "Wrote again while the TMS was updating",
   promise_blocked: "Message contained a refund or discount",
+  not_allowed_reattempt: "This brand does not let the agent book",
+  not_allowed_address: "This brand does not let the agent change addresses",
+  "not_allowed_payment-mode": "This brand does not let the agent switch payment",
+  not_allowed_rto: "This brand does not let the agent return parcels",
   tms_shipment_changed: "Shipment was changed by someone else",
   tms_conflict: "Another change already exists",
 };
@@ -79,4 +83,5 @@ export function duration(seconds: number | null): string {
   if (seconds < 48 * 3600) return `${(seconds / 3600).toFixed(1)} h`;
   return `${(seconds / 86400).toFixed(1)} days`;
 }
+export const rupees = (amount: number | null) => (amount === null ? "–" : `₹${amount.toFixed(2)}`);
 export const percent = (part: number, whole: number) => (whole ? `${Math.round((100 * part) / whole)}%` : "–");

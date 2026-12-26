@@ -35,6 +35,7 @@ class Phrases:
         for item in filter(None, (i.strip() for i in re.split(r"[|\n]", text))):
             tokens = " ".join(words(clean(item.rstrip("*"))))
             self._items.append(f" {tokens}" + ("" if item.endswith("*") else " "))
+        self.tokens = {word for item in self._items for word in item.split()}
 
     def found(self, tokens: list[str]) -> bool:
         padded = f" {' '.join(tokens)} "
@@ -77,14 +78,29 @@ STOP_MESSAGES = Phrases(
     stop bhejna|message band kar*|msg band kar*|message mat|msg mat|bhejna band kar*
     message bhejna band|dobara message mat|मैसेज मत|मैसेज बंद|मैसेज भेजना बंद|संदेश मत|मैसेज न करें
     मैसेज ना करें|செய்தி அனுப்ப வேண்டாம்|செய்தி அனுப்பாதீர்கள்|மெசேஜ் அனுப்ப வேண்டாம்
+    मैसेज नहीं चाहिए|संदेश नहीं चाहिए|मैसेज न भेज*|मैसेज ना भेज*|मैसेज नहीं भेज*|संदेश न भेज*
+    message nahi chahiye|messages nahi chahiye|msg nahi chahiye|message na bhej*|message na kar*
+    no more message*|no more msg*|no more texts|take my number off*|take me off|remove me from|dont want message*|dont want any message*|dont want more message*
+    dont want your message*|do not want message*|do not want any message*|dont send message*
+    dont send me message*|dont send any*|do not send message*|do not send me*
+    மெசேஜ் வேண்டாம்|செய்தி வேண்டாம்|மெசேஜ் வேணாம்|மெசேஜ் அனுப்பாதீங்க
     மெசேஜ் அனுப்பாதீர்கள்|மெசேஜ் பண்ணாதீங்க|message pannadheenga|message panna vendam"""
 )
 NOT_STOP = Phrases("dont stop|do not stop|why did you stop|never stop")
-MESSAGE_WORD = {"message", "messages", "msg", "msgs", "sms", "मैसेज", "संदेश", "மெசேஜ்", "செய்தி"}
-NO_MORE = {"stop", "mat", "मत", "vendam", "வேண்டாம்"}
+MESSAGE_WORD = Phrases(
+    "message*|msg*|sms|text|texts|texting|whatsapp*|contact|मैसेज*|मेसेज*|संदेश*|மெசேஜ*|மெசேஜ்*|செய்தி*"
+)
+NO_MORE = Phrases(
+    """stop|quit|mat|मत|vendam|venam|வேண்டாம்|வேணாம்|band kar*|band kr*|बंद कर*
+    அனுப்பாதீ*|அனுப்பாதே*|anuppadh*|anuppath*|anupadh*|pannadh*|பண்ணாதீ*"""
+)
+# "I saw the message, do not cancel" is about the order
+NOT_ABOUT_MESSAGES = {"cancel", "return", "wapas", "कैंसिल", "रद्द", "वापस"}
 HUMAN = Phrases(
     """customer care|customer support|human|real person|talk to someone|talk to a person
     speak to someone|speak to a person|talk to agent|live agent|executive|your manager|supervisor
+    to my neighbo*|to the neighbo*|with my neighbo*|with the neighbo*|to the guard|with the guard
+    padosi ko|guard ko|watchman ko|पड़ोसी को|गार्ड को
     insaan|insan|kisi se baat|kisi aadmi|baat karao|baat karni hai|किसी से बात|इंसान|अधिकारी
     மனிதரிடம்|யாரிடமாவது பேச|பேச வேண்டும்"""
 )
@@ -100,10 +116,16 @@ DISCOUNT = Phrases(
     பணத்தை திருப்பி|பணம் திரும்ப"""
 )
 PAY_ONLINE = Phrases(
-    """online|upi|scanner|scan code|gpay|g pay|google pay|phonepe|phone pe|paytm|payment link|pay link|prepaid
+    """online|pay now|send the link|send link|send me the link|link bhej*|लिंक भेज*|upi|scanner|scan code|gpay|g pay|google pay|phonepe|phone pe|paytm|payment link|pay link|prepaid
     netbanking|net banking|qr code|by card|ऑनलाइन|यूपीआई|गूगल पे|फोनपे|पेमेंट लिंक|ஆன்லைன*|யுபிஐ|ஜிபே
     ஜீபே|கூகுள் பே"""
 )
+PAY_CASH = Phrases(
+    """cash hi|cash dunga|cash dungi|cash denge|cash de dunga|cash de dungi|pay cash|pay in cash|pay by cash
+    give cash|cash on delivery|cash only|कैश ही|कैश दूंगा|कैश दूँगा|कैश दूंगी|कैश दूँगी|नकद ही|नकद दूंगा
+    नकद दूँगा|नकद दूंगी|नकद दूँगी|கேஷ் தர*|ரொக்கமா*|cash thar*"""
+)
+NOT_PAY_CASH = Phrases("cant pay|cannot pay|dont pay|not pay|no cash|cash nahi|कैश नहीं|नकद नहीं")
 NOT_PAY_ONLINE = Phrases(
     """already|paid|ordered online|order online|online order*|online nahi|not online|no online
     kar diya|ho gaya|kat gaya|कर दिया|हो गया|कट गया|नहीं कर|செலுத்திவிட்டேன்|கட்டிட்டேன்|not pay|cant pay
@@ -124,7 +146,7 @@ NOT_RETURN = Phrases(
 )
 WANT = Phrases(
     """i want it|i want the|want my|want this|need it|need my|deliver it|send it|please deliver
-    try again|chahiye|bhej do|bhejdo|bhej dijiye|le aao|le aana|aa jao|चाहिए|भेज दो|भेज दीजिए|ले आओ
+    try again|chahiye|bhej do|bhejdo|bhej dijiye|le aao|le aana|aa jao|चाहिए|भेज दो|भेज दें|भेज दीजिए|ले आओ
     आ जाइए|வேண்டும்|அனுப்புங்கள்|வாருங்கள்|கொண்டு வாருங்கள்|venum|vaanga|anuppunga"""
 )
 ABUSE = Phrases(
@@ -151,7 +173,7 @@ SLOTS = {
         kaalaila"""
     ),
     "afternoon": Phrases(
-        "afternoon|dopahar|dopeher|dopahr|noon|lunch|after lunch|दोपहर|மதியம்|பிற்பகல்|madhiyam|mathiyam"
+        "afternoon|aftrnoon|afternon|dopahar|dopeher|dopahr|noon|lunch|after lunch|दोपहर|மதியம்|பிற்பகல்|madhiyam|mathiyam"
     ),
     "evening": Phrases(
         """evening|evng|shaam|sham|shyam|raat|night|tonight|शाम|रात|மாலை|மாலையில்|சாயங்காலம்|சாயந்திரம்
@@ -160,11 +182,11 @@ SLOTS = {
 }
 
 DAY_AFTER = Phrases(
-    """day after tomorrow|the day after|day after tmrw|parso|parson|parsu|परसों|परसो|நாளை மறுநாள்
+    """day after tomorrow|the day after|day after tmrw|parso|parson|parsu|prso|परसों|परसो|நாளை மறுநாள்
     நாளைமறுநாள்|மறுநாள்|naalai marunaal|nalai marunal"""
 )
 TOMORROW = Phrases(
-    """tomorrow|tmrw|tmr|tomorow|tommorow|tommorrow|kal|कल|நாளை|நாளைக்கு|naalai|naalaikku|naalaiku
+    """tomorrow|2moro|2morrow|2mrw|tomoro|tmrw|tmr|tomorow|tommorow|tommorrow|kal|कल|நாளை|நாளைக்கு|naalai|naalaikku|naalaiku
     nalaiku|nalaikku|nalai"""
 )
 TODAY = Phrases("today|tonight|aaj|आज|இன்று|இன்னைக்கு|innaiku|innaikku|indru")
@@ -214,6 +236,7 @@ DAY_NUMBER = re.compile(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th|\s*(?:tarikh|taareekh|�
 BARE_HOUR = re.compile(
     r"\b(?:after|around|at|by|before)\s+(\d{1,2})(?!\s*(?:\d|days?\b|din\b))(?!\w)"
 )
+BEFORE_NOON = re.compile(r"\b(?:before|b4)\s+(?:noon|lunch|12)\b")
 UNTIL_BEFORE = {"till", "until", "til"}
 UNTIL_AFTER = {"tak", "तक", "வரை", "varai"}
 TIME = re.compile(
@@ -225,7 +248,7 @@ HINGLISH = set(
         "nahi nahin haan hai hain ka ki ke ko karo kardo bhai kal parso chahiye mera meri mujhe kya "
         "bhej bhejo ghar subah shaam dopahar theek thik aaj tha hoon hun mat aana jao aao sahi galat "
         "wapas toh lunga pehle phir ek batao kaun abhi yaar paisa nahi kiya baad raat accha acha "
-        "bhaiya paas wala bekaar tum log kyun kyu"
+        "bhaiya paas wala wale ne diya liya raha rahi gaya gayi karna karwa dena maange prso subha bhejdo krdo bekaar tum log kyun kyu"
     )
 )
 TANGLISH = set(
@@ -242,6 +265,13 @@ ENGLISH = set(
         "wrong missing correct here after before when where what give"
     )
 )
+
+# Every word the rules know. Another word next to a day may be a mistyped time.
+AGAIN = set(words("again dobara दोबारा மீண்டும்"))
+KNOWN = set().union(
+    YES, NO, FILLER, AGAIN, GREETING, HINGLISH, TANGLISH, ENGLISH, *(p.tokens for p in SLOTS.values()),
+    *(p.tokens for p in WEEKDAYS), *(p.tokens for p in (DAY_AFTER, TOMORROW, TODAY, WANT)),
+)  # fmt: skip
 
 
 def detect_language(text: str) -> str | None:
@@ -267,6 +297,7 @@ class Message:
     human: bool = False
     discount: bool = False
     pay_online: bool = False
+    pay_cash: bool = False
     wants_return: bool = False
     wants_delivery: bool = False
     abuse: bool = False
@@ -289,13 +320,13 @@ class Message:
         one_detail = bool(self.day) != bool(self.slot) or (
             self.wants_delivery and not (self.day or self.slot or self.pay_online)
         )
-        return one_detail and len(self.tokens) >= 5
+        return one_detail and (len(self.tokens) >= 5 or not KNOWN.issuperset(self.tokens))
 
     @property
     def understood(self) -> bool:
         return not self.unsure and any(
             (
-                self.stop, self.human, self.discount, self.pay_online, self.wants_return,
+                self.stop, self.human, self.discount, self.pay_online, self.pay_cash, self.wants_return,
                 self.wants_delivery, self.abuse, self.off_topic, self.address_fine, self.yes,
                 self.no, self.greeting, self.day, self.too_late, self.slot,
             )
@@ -336,6 +367,7 @@ def read_message(text: str, today: date) -> Message:
     if PAY_ONLINE.found(tokens):
         m.pay_online = not NOT_PAY_ONLINE.found(tokens)
         m.unsure |= not m.pay_online and not m.human
+    m.pay_cash = PAY_CASH.found(tokens) and not m.pay_online and not NOT_PAY_CASH.found(tokens)
     if RETURN.found(tokens) and tokens not in (["வேண்டாம்"], ["vendam"], ["venda"]):
         m.wants_return = not NOT_RETURN.found(tokens)
         # "Don't want it now, bring it tomorrow" is not a return.
@@ -355,9 +387,15 @@ def read_message(text: str, today: date) -> Message:
 
 
 def _no_more_messages(tokens: list[str]) -> bool:
-    """ "Stop these messages": both words, close together."""
-    places = [i for i, t in enumerate(tokens) if t in MESSAGE_WORD]
-    return any(t in NO_MORE and abs(i - j) <= 3 for i, t in enumerate(tokens) for j in places)
+    """ "Stop these messages": both ideas, close together."""
+    places = [i for i, token in enumerate(tokens) if MESSAGE_WORD.found([token])]
+    for i, token in enumerate(tokens):
+        pair = [token, *tokens[i + 1 : i + 2]]
+        if NO_MORE.found([token]) or (NO_MORE.found(pair) and not NO_MORE.found(pair[1:])):
+            about_order = i > 0 and tokens[i - 1] in NOT_ABOUT_MESSAGES
+            if not about_order and any(0 < abs(i - place) <= 3 for place in places):
+                return True
+    return False
 
 
 def _find_yes_or_no(m: Message, text: str, tokens: list[str]) -> None:
@@ -435,8 +473,13 @@ def _calendar_day(day: int, month: int | None, today: date) -> set[date]:
 
 
 def _find_slots(plain: str, tokens: list[str]) -> set[str]:
+    if BEFORE_NOON.search(plain):
+        return {"morning"}
     found = {name for name, phrases in SLOTS.items() if phrases.found(tokens)}
     if found:
+        clock = {int(match[1]) for match in TIME.finditer(plain)}
+        if len(found) == 1 and clock and not any(_fits(hour, *found) for hour in clock):
+            return set(SLOTS)  # "I work nights, come after 1": the two do not agree
         return _without_negated(plain, found)
     for match in TIME.finditer(plain):
         hour, unit = int(match[1]), match[2]
@@ -451,6 +494,14 @@ def _find_slots(plain: str, tokens: list[str]) -> set[str]:
         hour = int(match[1])
         found.add(_slot_of(hour + 12 if hour < 8 else hour))
     return found
+
+
+def _fits(hour: int, slot: str) -> bool:
+    """Whether an hour without am or pm can belong to the slot. People say "4 in the evening"."""
+    return any(
+        {"morning": 5 <= h < 12, "afternoon": 12 <= h < 17, "evening": 16 <= h <= 24}[slot]
+        for h in (hour, hour + 12)
+    )
 
 
 def _slot_of(hour: int) -> str:

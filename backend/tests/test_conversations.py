@@ -476,4 +476,29 @@ async def test_customer_chat_link(customer):
     token = chat_token(customer.id)
     r = await customer.api.post(f"/api/chat/{token}/messages", json={"text": "tomorrow evening"})
     assert [m["sender"] for m in r.json()["messages"]] == ["agent", "customer", "agent"]
+    assert r.json()["suggestions"] == ["Yes", "No"]
     assert (await customer.api.get(f"/api/chat/{customer.id}.{'0' * 32}")).status_code == 404
+
+
+async def test_going_back_to_cash_cancels_the_online_payment(customer):
+    await customer.open("COD_NOT_READY")
+    await customer.say("I will pay online")
+    asked = await customer.say("no, I will pay cash tomorrow evening")
+    assert "online" not in asked and "22 December, evening" in asked
+    await customer.say("yes")
+    assert customer.events == ["REATTEMPT_SCHEDULED"]
+
+
+async def test_cash_after_the_payment_link_needs_a_person(customer):
+    await customer.open("COD_NOT_READY")
+    await customer.say("I will pay online")
+    await customer.say("yes")
+    assert "our team" in await customer.say("no, I will pay cash")
+
+
+async def test_the_ai_also_tells_us_the_language(customer):
+    customer.reader.reading = Reading(
+        intent="reschedule", day="day_after_tomorrow", slot="morning", language="hinglish"
+    )
+    await customer.open("CUSTOMER_NOT_REACHABLE", None)
+    assert "Kya yeh sahi hai" in await customer.say("prsn subha bhejdo")

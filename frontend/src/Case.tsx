@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { ApiError, api } from "./api";
 import { LANGUAGES, OUTCOMES, SOURCES, atTime, fullDay, handoff, reason } from "./labels";
 import { Steps, type Entry } from "./Timeline";
+import { Avatar, Empty, Icon, Loading } from "./ui";
 
 type Booking = { date: string; slot: string };
 type Shipment = {
@@ -54,7 +55,7 @@ export function Case({ id, user, version, onClose, onChange }: {
     }
   }
 
-  if (!data) return <aside className="case"><p className="empty" role="status">{error || "Loading…"}</p></aside>;
+  if (!data) return <aside className="case">{error ? <p className="error" role="alert">{error}</p> : <Loading />}</aside>;
   const chat = data.conversation;
   const mine = chat?.state === "human_active" && chat.owner === user;
   const step = (name: string, body: object = {}) => api<Result>(`/api/conversations/${chat!.id}/${name}`, body);
@@ -85,11 +86,12 @@ export function Case({ id, user, version, onClose, onChange }: {
   return (
     <aside className="case" aria-label={`Shipment ${data.awb}`}>
       <header>
+        <Avatar name={data.customer_name} />
         <div>
           <h2>{data.customer_name}</h2>
           <p>{data.awb} · {data.brand} · {reason(data.reason_code)}</p>
         </div>
-        <button className="quiet" onClick={onClose}>Close</button>
+        <button className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
       </header>
       <Situation data={data} user={user} />
       <div className="tabs" role="group" aria-label="Shipment">
@@ -98,10 +100,10 @@ export function Case({ id, user, version, onClose, onChange }: {
         ))}
       </div>
       {tab === "chat" && (chat ? <Messages messages={chat.messages} /> : (
-        <div className="empty">
+        <Empty icon="chat">
           <p>We have not contacted this customer yet.</p>
           <button className="main" disabled={busy} onClick={() => run(() => api(`/api/shipments/${id}/contact`, {}))}>Start chat</button>
-        </div>
+        </Empty>
       ))}
       {tab === "details" && <Details data={data} onReveal={load} />}
       {tab === "history" && <div className="history-tab"><Steps entries={data.timeline} /></div>}
@@ -124,16 +126,16 @@ export function Case({ id, user, version, onClose, onChange }: {
               <>
                 <ReplyBox busy={busy} onSend={(text) => run(() => step("messages", { text }))} />
                 <div className="actions" role="group" aria-label="Change the shipment">
-                  <button disabled={busy} onClick={() => setForm("slot")}>Book a slot</button>
-                  <button disabled={busy} onClick={() => setForm("address")}>Fix address</button>
+                  <button disabled={busy} onClick={() => setForm("slot")}><Icon name="calendar" size={16} /> Book a slot</button>
+                  <button disabled={busy} onClick={() => setForm("address")}><Icon name="pin" size={16} /> Fix address</button>
                   <button disabled={busy || data.paid_online} onClick={() => setAsk({
                     text: `Switch to online payment and send ${data.customer_name} the link? This cannot be switched back to cash.`,
                     button: "Send link", run: () => change({ action: "payment-mode" }),
-                  })}>Send payment link</button>
+                  })}><Icon name="card" size={16} /> Send payment link</button>
                   <button disabled={busy} onClick={() => setAsk({
                     text: "Send this parcel back to the seller? This cannot be undone here.",
                     button: "Return parcel", run: () => change({ action: "rto" }),
-                  })}>Return parcel</button>
+                  })}><Icon name="back" size={16} /> Return parcel</button>
                 </div>
                 <div className="actions end">
                   <button disabled={busy} onClick={() => run(() => step("handback"))}>Hand back to agent</button>
@@ -144,7 +146,7 @@ export function Case({ id, user, version, onClose, onChange }: {
           </>
         )}
         {chat && !mine && !ask && chat.state !== "opted_out" && (
-          <button className="main wide" disabled={busy} onClick={() => takeOver()}>Take over this chat</button>
+          <button className="main wide" disabled={busy} onClick={() => takeOver()}><Icon name="person" size={17} /> Take over this chat</button>
         )}
       </footer>
     </aside>

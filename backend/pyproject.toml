@@ -39,3 +39,6 @@ select = ["E", "F", "I", "B", "UP", "ASYNC"]
 "tests/*" = ["ASYNC110", "E501"]
 "app/agent/templates.py" = ["E501"]
 "app/agent/rules.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "fake_tms"]

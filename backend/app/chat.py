@@ -1,11 +1,14 @@
 """The WhatsApp-style web chat: what a customer sees through their private link."""
 
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.agent.service import WITH_HUMAN
+from app.agent.suggestions import suggest
 from app.config import get_settings
 from app.models import ChatMessage, Conversation, Ndr
 from app.safety import Throttle
@@ -64,7 +67,11 @@ async def read_chat(token: str, request: Request) -> dict:
         "brand": chat.ndr.brand,
         "item": chat.ndr.items[0]["name"] if chat.ndr.items else "",
         "opted_out": chat.state == "opted_out",
+        "with_team": chat.state in WITH_HUMAN,
         "demo": _is_demo(chat),
+        "suggestions": suggest(
+            chat.state, chat.question, chat.details, chat.language, datetime.now(UTC)
+        ),
         "messages": messages,
     }
 

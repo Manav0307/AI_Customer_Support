@@ -52,6 +52,20 @@ class Ndr(Base):
     tenant: Mapped[Tenant] = relationship(lazy="joined", innerjoin=True)
 
 
+class BrandSettings(Base):
+    """How the agent speaks and what it may do for one brand. No row means the defaults."""
+
+    __tablename__ = "brand_settings"
+
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    brand: Mapped[str] = mapped_column(primary_key=True)
+    tone: Mapped[str]
+    languages: Mapped[list[str]] = mapped_column(JSONB)
+    actions: Mapped[list[str]] = mapped_column(JSONB)
+    updated_by: Mapped[str]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class TmsWrite(Base):
     """A change we intend to make in the TMS, saved before we send it."""
 

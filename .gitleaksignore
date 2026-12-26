@@ -1,0 +1,2 @@
+# A made-up chat link in a test that checks our logs hide such links. Not a real secret.
+a5e6829d700f5368b28d43c280bf9d19b53242d5:backend/tests/test_safety.py:generic-api-key:116

@@ -21,6 +21,7 @@ from app.agent.llm import Reader, Reading
 from app.agent.masking import mask, may_contain_address
 from app.agent.rules import Message, detect_language, read_message
 from app.agent.templates import date_name, say, slot_name
+from app.brands import BrandRules, read_rules
 from app.config import get_settings
 from app.models import AiCall, ChatMessage, Conversation, Ndr, OptOut, Proposal, TmsWrite
 from app.safety import makes_promise
@@ -91,15 +92,16 @@ class Agent:
         """Open the conversation for an NDR, or return the one it already has."""
         language = ndr.preferred_language if ndr.preferred_language in ("en", "hi", "ta") else None
         async with self._sessions.begin() as session:
+            rules = await read_rules(session, ndr.tenant_id, ndr.brand)
             created = await session.scalar(
                 insert(Conversation)
                 .values(
                     id=uuid.uuid4().hex,
                     ndr_pk=ndr.id,
                     source=source,
-                    language=language or "en",
+                    language=rules.speak(language or "en"),
                     state="collecting",
-                    question=FIRST_QUESTION.get(ndr.reason_code, "slot"),
+                    question=_first_question(ndr.reason_code, rules),
                     details={},
                     unclear_count=0,
                     reminded=False,
@@ -113,7 +115,8 @@ class Agent:
                     chat.state = "opted_out"
                     return chat
                 record(session, ndr.id, "started", source=source)
-                await Turn(self, session, chat, self._client(ndr)).open(language)
+                turn = await self._turn(session, chat)
+                await turn.open(language)
             return chat
 
     async def receive(self, conversation_id: str, text: str) -> list[str]:
@@ -121,7 +124,7 @@ class Agent:
         async with self.lock(conversation_id):
             async with self._sessions.begin() as session:
                 chat = await session.get_one(Conversation, conversation_id)
-                turn = Turn(self, session, chat, self._client(chat.ndr))
+                turn = await self._turn(session, chat)
                 await turn.save_message("customer", text[:4000])
                 await turn.handle(text[:4000])
             replies = turn.replies
@@ -146,7 +149,7 @@ class Agent:
                 chat = await session.get_one(Conversation, conversation_id)
                 # The customer may have replied while we waited for the lock.
                 if chat.nudge_at and chat.nudge_at <= self._now():
-                    await Turn(self, session, chat, self._client(chat.ndr)).nudge()
+                    await (await self._turn(session, chat)).nudge()
 
     async def finish_waiting_proposals(self) -> None:
         """After an outage or crash: finish confirmed changes and tell the customer."""
@@ -205,7 +208,7 @@ class Agent:
                 raise StaffError(f"{chat.owner} has this chat.", code="owned")
             if chat.owner == user:
                 return
-            turn = Turn(self, session, chat, self._client(chat.ndr))
+            turn = await self._turn(session, chat)
             await turn.become_human(user)
 
     async def reply_as(self, conversation_id: str, user: str, text: str) -> None:
@@ -218,7 +221,7 @@ class Agent:
                     "This sounds like a refund or discount, and nobody may promise one. "
                     "Please change the wording."
                 )
-            turn = Turn(self, session, chat, self._client(chat.ndr))
+            turn = await self._turn(session, chat)
             await turn.save_message("human", text, by=user)
 
     async def act_as(
@@ -234,7 +237,7 @@ class Agent:
         async with self.lock(conversation_id):
             async with self._sessions.begin() as session:
                 chat = await self._owned(session, conversation_id, user)
-                turn = Turn(self, session, chat, self._client(chat.ndr))
+                turn = await self._turn(session, chat)
                 proposal_id = await turn.staff_change(user, action, payload, change_booking)
             await self._complete(proposal_id, tell_if_slow=True)
             async with self._sessions() as session:
@@ -248,12 +251,12 @@ class Agent:
     async def hand_back(self, conversation_id: str, user: str) -> None:
         async with self.lock(conversation_id), self._sessions.begin() as session:
             chat = await self._owned(session, conversation_id, user)
-            await Turn(self, session, chat, self._client(chat.ndr)).return_to_agent(user)
+            await (await self._turn(session, chat)).return_to_agent(user)
 
     async def finish(self, conversation_id: str, user: str) -> None:
         async with self.lock(conversation_id), self._sessions.begin() as session:
             chat = await self._owned(session, conversation_id, user)
-            await Turn(self, session, chat, self._client(chat.ndr)).finish(user)
+            await (await self._turn(session, chat)).finish(user)
 
     async def _owned(self, session: AsyncSession, conversation_id: str, user: str) -> Conversation:
         chat = await session.get_one(Conversation, conversation_id)
@@ -278,6 +281,10 @@ class Agent:
                 )
             )
             record(session, ndr.id, "skipped", status=status)
+
+    async def _turn(self, session: AsyncSession, chat: Conversation) -> "Turn":
+        rules = await read_rules(session, chat.ndr.tenant_id, chat.ndr.brand)
+        return Turn(self, session, chat, self._client(chat.ndr), rules)
 
     def _client(self, ndr: Ndr) -> TmsClient:
         return self._registry.client_for(ndr.tenant)
@@ -330,14 +337,14 @@ class Agent:
             if claimed is None:
                 return []
             chat = await session.get_one(Conversation, proposal.conversation_id)
-            turn = Turn(self, session, chat, self._client(chat.ndr))
+            turn = await self._turn(session, chat)
             await turn.report(done, failed, conflict)
             return turn.replies
 
     async def _report_slow(self, conversation_id: str) -> list[str]:
         async with self._sessions.begin() as session:
             chat = await session.get_one(Conversation, conversation_id)
-            turn = Turn(self, session, chat, self._client(chat.ndr))
+            turn = await self._turn(session, chat)
             await turn.send(say("in_progress", chat.language))
             return turn.replies
 
@@ -359,17 +366,24 @@ class Turn:
     """One step of one conversation, inside one database transaction."""
 
     def __init__(
-        self, agent: Agent, session: AsyncSession, chat: Conversation, client: TmsClient
+        self,
+        agent: Agent,
+        session: AsyncSession,
+        chat: Conversation,
+        client: TmsClient,
+        rules: BrandRules,
     ) -> None:
         self._agent = agent
         self._session = session
         self._chat = chat
         self._ndr = chat.ndr
         self._client = client
+        self._rules = rules
         self._now = agent._now()
         self._notes: list[str] = []  # short remarks sent before the next question
         self._message_id: int | None = None  # the customer message we are answering
         self._read_by = "rules"
+        self._language_known = False
         self.replies: list[str] = []
         self.confirmed_proposal: int | None = None
         self.opted_out_write: int | None = None
@@ -414,23 +428,27 @@ class Turn:
             chat.nudge_at = None
 
     def _say(self, key: str, **values: Any) -> str:
-        return say(key, self._chat.language, **values)
+        return say(key, self._chat.language, self._rules.tone, **values)
 
     async def open(self, known_language: str | None) -> None:
         ndr = self._ndr
         key = f"open_{ndr.reason_code}"
+        if self._chat.question != FIRST_QUESTION.get(ndr.reason_code, "slot"):
+            key = "open_OTHER"  # the usual opening offers something this brand does not allow
+        name = ndr.customer_name.split()[0] if ndr.customer_name.strip() else ""
         values = {
-            "name": ndr.customer_name.split()[0] if ndr.customer_name.strip() else "",
             "brand": ndr.brand,
             "item": ndr.items[0]["name"] if ndr.items else "parcel",
             "amount": ndr.cod_amount,
         }
         languages = [known_language] if known_language else ["en", self._regional_language()]
-        for language in languages:
+        tone = self._rules.tone
+        for language in dict.fromkeys(map(self._rules.speak, languages)):
+            values["hello"] = say("hello", language, tone, name=name).strip()
             try:
-                text = say(key, language, **values)
+                text = say(key, language, tone, **values)
             except KeyError:  # the TMS accepts reasons we do not know
-                text = say("open_OTHER", language, **values)
+                text = say("open_OTHER", language, tone, **values)
             await self.send(text, say("stop_hint", language))
 
     def _regional_language(self) -> str:
@@ -582,7 +600,8 @@ class Turn:
         chat.nudge_at = None
         message = read_message(text, calendar.today(self._now))
         if language := detect_language(text):
-            chat.language = language
+            chat.language = self._rules.speak(language)
+            self._language_known = True
 
         if chat.state == "opted_out" or await self._stopped_elsewhere():
             return
@@ -612,8 +631,9 @@ class Turn:
 
     async def _record_understood(self, message: Message, parts: AddressParts | None = None) -> None:
         names = (
-            "stop", "human", "discount", "pay_online", "wants_return", "wants_delivery", "abuse",
-            "off_topic", "address_fine", "wants_address", "yes", "no", "greeting", "too_late",
+            "stop", "human", "discount", "pay_online", "pay_cash", "wants_return", "wants_delivery",
+            "abuse", "off_topic", "address_fine", "wants_address", "yes", "no", "greeting",
+            "too_late",
         )  # fmt: skip
         found = [n.replace("_", " ") for n in names if getattr(message, n)]
         if message.day:
@@ -677,10 +697,19 @@ class Turn:
         if reading and not (reading.intent == "unclear" and message.understood):
             self._read_by = usage.model if usage else "an earlier answer"
             self._apply_reading(message, reading)
+            if not self._language_known and reading.intent != "unclear":
+                self._chat.language = self._rules.speak(reading.language)
 
     def _apply_reading(self, message: Message, reading: Reading) -> None:
         found_day, found_slot = message.day, message.slot
-        for name in ("human", "discount", "pay_online", "wants_return", "wants_delivery"):
+        for name in (
+            "human",
+            "discount",
+            "pay_online",
+            "pay_cash",
+            "wants_return",
+            "wants_delivery",
+        ):
             setattr(message, name, False)
         message.abuse = message.off_topic = message.yes = message.no = message.greeting = False
         message.unsure = reading.intent == "unclear"
@@ -728,7 +757,7 @@ class Turn:
         proposal = await self._open_proposal()
         has_slot = bool(message.day or message.slot or message.too_late)
         has_request = bool(
-            parts or has_slot or message.pay_online or message.wants_return
+            parts or has_slot or message.pay_online or message.pay_cash or message.wants_return
             or message.wants_delivery or message.address_fine or message.wants_address
         )  # fmt: skip
 
@@ -765,11 +794,19 @@ class Turn:
             await self._propose([{"action": "rto", "payload": {"reason": self._return_reason()}}])
             return
 
+        if message.pay_online and "payment-mode" not in self._rules.actions:
+            self._notes.append(self._say("no_prepaid"))
+            message.pay_online = False
         # A new detail changes the proposal the customer is looking at.
         details = dict(self._chat.details)
         returning = proposal and any(a["action"] == "rto" for a in proposal.actions)
         if message.pay_online:
             details["prepaid"] = True
+        if message.pay_cash:
+            if details.get("prepaid_done"):  # the TMS cannot switch back to cash
+                await self._to_human("change_after_booking")
+                return
+            details.pop("prepaid", None)
         if message.address_fine:
             details["address_ok"] = True
         if message.day or message.too_late:
@@ -939,7 +976,17 @@ class Turn:
             .values(status="replaced")
         )
 
+    async def _allowed(self, actions: list[dict[str, Any]]) -> bool:
+        """The brand's limits. A person takes over what the agent may not do."""
+        for action in actions:
+            if action["action"] not in self._rules.actions:
+                await self._to_human(f"not_allowed_{action['action']}")
+                return False
+        return True
+
     async def _propose(self, actions: list[dict[str, Any]]) -> None:
+        if not await self._allowed(actions):
+            return
         await self._replace_open_proposal()
         proposal = Proposal(conversation_id=self._chat.id, actions=actions, status="open")
         self._session.add(proposal)
@@ -971,6 +1018,8 @@ class Turn:
         }
 
     async def _confirm(self, proposal: Proposal) -> None:
+        if not await self._allowed(proposal.actions):  # changed since we asked
+            return
         for action in proposal.actions:
             payload = action["payload"]
             if action["action"] == "reattempt" and not calendar.is_bookable(
@@ -997,6 +1046,8 @@ class Turn:
     async def _no(self, proposal: Proposal | None) -> None:
         if proposal is None:
             # "No" to "which day suits you?" may mean they do not want the parcel.
+            if not await self._allowed([{"action": "rto"}]):
+                return
             await self._ask("refused", self._say("ask_refused"))
             return
         await self._replace_open_proposal()
@@ -1038,7 +1089,7 @@ class Turn:
 
     async def _refuse_discount(self, proposal: Proposal | None) -> None:
         self._notes.append(self._say("no_promise"))
-        if proposal:
+        if proposal or "rto" not in self._rules.actions:
             await self._repeat_question(proposal)
         else:
             await self._ask("refused", self._say("ask_refused"))
@@ -1158,6 +1209,12 @@ class Turn:
             # An address or payment change leaves the parcel without a delivery slot.
             chat.state = "collecting"
             await self._next_step()
+
+
+def _first_question(reason_code: str, rules: BrandRules) -> str:
+    question = FIRST_QUESTION.get(reason_code, "slot")
+    needs = {"refused": "rto", "payment": "payment-mode"}.get(question)
+    return question if needs is None or needs in rules.actions else "slot"
 
 
 def _address_text(address: dict[str, str]) -> str:

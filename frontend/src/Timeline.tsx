@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { Loading } from "./ui";
 
 export type Entry = { at: string; actor: string; kind: string; title: string; detail: string };
 
@@ -21,7 +22,7 @@ export function Timeline({ url, refresh }: { url: string; refresh: unknown }) {
   }, [url, refresh]);
 
   if (error) return <p className="error" role="alert">{error}</p>;
-  if (!entries) return <p role="status">Loading…</p>;
+  if (!entries) return <Loading />;
   return <Steps entries={entries} />;
 }
 

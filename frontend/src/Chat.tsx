@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { Timeline } from "./Timeline";
+import { Avatar, Icon, Logo } from "./ui";
 
 type Message = { id: number; sender: "agent" | "customer" | "human"; text: string; at: string };
-type Conversation = { brand: string; item: string; opted_out: boolean; demo: boolean; messages: Message[] };
+type Conversation = {
+  brand: string; item: string; opted_out: boolean; with_team: boolean; demo: boolean;
+  suggestions: string[]; messages: Message[];
+};
 
 const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
+const day = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short" });
 
 export function Chat({ token }: { token: string }) {
   const [chat, setChat] = useState<Conversation>();
@@ -22,7 +27,7 @@ export function Chat({ token }: { token: string }) {
     let current = true;
     const load = () =>
       api<Conversation>(`/api/chat/${token}`).then(
-        (c) => current && setChat(c),
+        (c) => { if (current) { setChat(c); document.title = `${c.brand} delivery`; } },
         (e: Error) => current && setError(e.message),
       );
     load();
@@ -34,13 +39,11 @@ export function Chat({ token }: { token: string }) {
   }, [token, sending]);
 
   const count = chat?.messages.length ?? 0;
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [count, sending]);
+  // The braces matter: new browsers return a promise here, and React would call it as a cleanup.
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [count, sending]);
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    const text = draft.trim();
+  async function send(text: string) {
     if (!text || sending) return;
-    setDraft("");
     setSending(text);
     setError("");
     try {
@@ -50,70 +53,113 @@ export function Chat({ token }: { token: string }) {
       setError((e as Error).message);
     } finally {
       setSending("");
-      input.current?.focus();
+      input.current?.focus({ preventScroll: true });
     }
   }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || sending) return;
+    setDraft("");
+    send(text);
+  }
 
-  if (!chat) return <main className="start"><p role="status">{error || "Opening your chat…"}</p></main>;
+  if (!chat) {
+    return (
+      <main className="gate">
+        <div className="panel"><Logo /><p role={error ? "alert" : "status"}>{error || "Opening your chat…"}</p></div>
+      </main>
+    );
+  }
+  const waits = !sending && !chat.opted_out;
 
   return (
-    <div className={showHistory ? "with-history" : undefined}>
-    <div className="chat">
-      <header>
-        <span className="avatar" aria-hidden="true">D</span>
-        <div>
-          <h1>Dellivery</h1>
-          <p>{chat.brand} · {chat.item}</p>
-        </div>
-        {chat.demo && (
-          <button className="history-toggle" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>
-            What happened
-          </button>
-        )}
-      </header>
-      <main role="log" aria-label="Messages">
-        {chat.messages.map((m) => (
-          <div key={m.id} className={m.sender === "customer" ? "bubble mine" : "bubble"}>
-            {m.sender === "human" && <strong>Dellivery team</strong>}
-            <p><WithLinks text={m.text} /></p>
-            <time dateTime={m.at}>{time.format(new Date(m.at))}</time>
-          </div>
-        ))}
-        {sending && <div className="bubble mine"><p>{sending}</p></div>}
-        {sending && <div className="bubble typing" role="status" aria-label="Dellivery is typing"><i /><i /><i /></div>}
-        <div ref={end} />
-      </main>
-      {error && <p className="error" role="alert">{error}</p>}
-      <form onSubmit={send}>
-        <input
-          ref={input}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={chat.opted_out ? "You have stopped messages from us" : "Type a message"}
-          aria-label="Your message"
-          maxLength={1000}
-          autoComplete="off"
-          disabled={chat.opted_out}
-          autoFocus
-        />
-        <button aria-label="Send" disabled={!draft.trim() || !!sending}>
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <path fill="currentColor" d="M3 20.5v-6.6L12 12 3 10.1V3.5L22 12z" />
-          </svg>
-        </button>
-      </form>
-    </div>
-    {showHistory && (
-      <aside className="history" aria-label="Shipment history">
+    <div className={showHistory ? "stage with-history" : "stage"}>
+      <div className="chat">
         <header>
-          <h2>What happened</h2>
-          <button onClick={() => setShowHistory(false)}>Close</button>
+          <Avatar name={chat.brand} />
+          <div>
+            <h1>{chat.brand}</h1>
+            <p>{sending ? "typing…" : chat.with_team ? "Our team replies here" : `${chat.item} · with Dellivery`}</p>
+          </div>
+          {chat.demo && (
+            <button className="history-toggle" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>
+              <Icon name="history" /> <span>What happened</span>
+            </button>
+          )}
         </header>
-        <p>Every step, as the operations team will see it. Only demo chats show this.</p>
-        <Timeline url={`/api/demo/timeline/${token}`} refresh={chat} />
-      </aside>
-    )}
+        <main role="log" aria-label="Messages">
+          {chat.messages.map((m, i) => {
+            const before = chat.messages[i - 1];
+            const newDay = !before || dayOf(before.at) !== dayOf(m.at);
+            const first = newDay || before.sender !== m.sender;
+            return (
+              <div key={m.id} className="row">
+                {newDay && <p className="day">{dayOf(m.at)}</p>}
+                <div className={`bubble${m.sender === "customer" ? " mine" : ""}${first ? " first" : ""}`}>
+                  {m.sender === "human" && <strong>Dellivery team</strong>}
+                  <p><WithLinks text={m.text} /></p>
+                  <span className="meta"><time dateTime={m.at}>{time.format(new Date(m.at))}</time>{m.sender === "customer" && <Ticks />}</span>
+                </div>
+              </div>
+            );
+          })}
+          {sending && <div className="row"><div className="bubble mine first"><p>{sending}</p></div></div>}
+          {sending && !chat.with_team && !chat.opted_out && (
+            <div className="row"><div className="bubble first typing" role="status" aria-label={`${chat.brand} is typing`}><i /><i /><i /></div></div>
+          )}
+          <div ref={end} />
+        </main>
+        {error && <p className="error" role="alert">{error}</p>}
+        {waits && chat.suggestions.length > 0 && !draft && (
+          <div className="suggestions" role="group" aria-label="Quick replies">
+            {chat.suggestions.map((text) => <button key={text} onClick={() => send(text)}>{text}</button>)}
+          </div>
+        )}
+        <form onSubmit={submit}>
+          <input
+            ref={input}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={chat.opted_out ? "You have stopped messages from us" : "Type a message"}
+            aria-label="Your message"
+            maxLength={1000}
+            autoComplete="off"
+            enterKeyHint="send"
+            disabled={chat.opted_out}
+            autoFocus
+          />
+          <button aria-label="Send" disabled={!draft.trim() || !!sending}>
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path fill="currentColor" d="M3 20.5v-6.6L12 12 3 10.1V3.5L22 12z" />
+            </svg>
+          </button>
+        </form>
+      </div>
+      {showHistory && (
+        <aside className="history" aria-label="Shipment history">
+          <header>
+            <h2>What happened</h2>
+            <button className="icon-button" aria-label="Close" onClick={() => setShowHistory(false)}><Icon name="close" /></button>
+          </header>
+          <p>Every step, as the operations team sees it. Only demo chats show this.</p>
+          <Timeline url={`/api/demo/timeline/${token}`} refresh={chat} />
+        </aside>
+      )}
     </div>
+  );
+}
+
+function dayOf(iso: string) {
+  const date = new Date(iso);
+  return date.toDateString() === new Date().toDateString() ? "Today" : day.format(date);
+}
+
+function Ticks() {
+  return (
+    <svg viewBox="0 0 18 12" width="17" height="11" role="img" aria-label="Received" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 6.5 4.5 10 11 2.5M7.5 9l1 1L15 2.5" />
+    </svg>
   );
 }
 
