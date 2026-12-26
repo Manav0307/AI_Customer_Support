@@ -10,6 +10,7 @@ from test_conversations import MONDAY, customer  # noqa: F401
 from test_timeline import desk_writes, make_due
 
 from app import desk
+from app.agent.calendar import IST
 from app.config import get_settings
 from app.metrics import Scope, read_metrics
 from app.models import Ndr, TmsWrite
@@ -314,6 +315,14 @@ async def test_metrics_match_the_database(customer, fatima, sessions):  # noqa: 
     }  # fmt: skip
     assert current["contacted_in_time"] == 6 and 590 < current["seconds_from_failure"] < 660
     assert sum(d["contacted"] for d in got["by_day"]) == 6
+    # Only the chat without an answer is pending; the customer who sent STOP is not.
+    assert current["pending"] == 1
+    assert sum(t["rescued"] for t in got["trend"]) == 2
+    assert [590 < t["seconds"] < 660 for t in got["trend"]] == [True]
+    async with sessions() as session:
+        one_day = await read_metrics(session, Scope(tenant), now, 1)
+    india = (now - timedelta(minutes=10)).astimezone(IST)
+    assert [t["at"] for t in one_day["trend"]] == [india.strftime("%Y-%m-%d %H")]
     assert sum(r["rescued"] for r in got["by_reason"]) == 2
     assert got["previous"] is None
     assert none["current"]["contacted"] == 0 and none["current"]["seconds_from_failure"] is None

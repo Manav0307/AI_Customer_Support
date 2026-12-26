@@ -3,12 +3,13 @@ import { api, query } from "./api";
 import { Loading } from "./ui";
 import { SOURCES, duration, fullDay, percent, reason, rupees } from "./labels";
 
-type Counts = { failed: number; contacted: number; resolved: number; rescued: number };
-type Totals = Counts & {
-  opted_out: number; contacted_in_time: number; seconds_from_failure: number | null; seconds_from_contact: number | null;
+export type Counts = { failed: number; contacted: number; resolved: number; rescued: number };
+export type Totals = Counts & {
+  pending: number; opted_out: number; contacted_in_time: number; seconds_from_failure: number | null; seconds_from_contact: number | null;
 };
-type Metrics = {
+export type Metrics = {
   days: number; current: Totals; previous: Totals | null;
+  trend: (Counts & { at: string; seconds: number | null })[];
   by_day: (Counts & { day: string })[]; by_reason: (Counts & { reason_code: string })[];
   cost: {
     messages: number; ai: number; desk: number; per_rescue: number | null; per_rescue_with_desk: number | null;
@@ -16,10 +17,9 @@ type Metrics = {
   };
   tms_changes: { waiting: number; refused: number };
 };
-type Props = { days: number; onDays: (days: number) => void; version: string };
 const PERIODS = [[1, "Last 24 hours"], [7, "Last 7 days"], [30, "Last 30 days"]] as const;
 
-function useMetrics(days: number, version: string, source = "") {
+export function useMetrics(days: number, version: string, source = "") {
   const [data, setData] = useState<Metrics>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -33,7 +33,7 @@ function useMetrics(days: number, version: string, source = "") {
   return { data, error };
 }
 
-function Period({ days, onDays }: Omit<Props, "version">) {
+export function Period({ days, onDays }: { days: number; onDays: (days: number) => void }) {
   return (
     <select aria-label="Period" value={days} onChange={(e) => onDays(Number(e.target.value))}>
       {PERIODS.map(([n, label]) => <option key={n} value={n}>{label}</option>)}
@@ -41,26 +41,7 @@ function Period({ days, onDays }: Omit<Props, "version">) {
   );
 }
 
-/** The key numbers above the shipment list. */
-export function Summary({ days, onDays, version }: Props) {
-  const { data, error } = useMetrics(days, version);
-  const c = data?.current;
-  const tiles: [string, string][] = [
-    ["Contacted", c ? c.contacted.toLocaleString("en-IN") : "–"],
-    ["Resolved", c ? c.resolved.toLocaleString("en-IN") : "–"],
-    ["Rescued", c ? percent(c.rescued, c.contacted) : "–"],
-    ["Cost per rescue", rupees(data?.cost.per_rescue ?? null)],
-    ["Time to resolve", c ? duration(c.seconds_from_failure) : "–"],
-  ];
-  return (
-    <section className="summary" aria-label="Key numbers">
-      <dl>{tiles.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-      {error ? <p className="error" role="alert">{error}</p> : <Period days={days} onDays={onDays} />}
-    </section>
-  );
-}
-
-export function Numbers({ days, onDays, version }: Props) {
+export function Numbers({ days, version }: { days: number; version: string }) {
   const [source, setSource] = useState("");
   const { data, error } = useMetrics(days, version, source);
   if (!data) return error ? <p className="error" role="alert">{error}</p> : <Loading rows={5} />;
@@ -81,7 +62,6 @@ export function Numbers({ days, onDays, version }: Props) {
   return (
     <main className="numbers">
       <div className="filters">
-        <Period days={days} onDays={onDays} />
         <select aria-label="Chats" value={source} onChange={(e) => setSource(e.target.value)}>
           <option value="">Chats: all, including demo and test</option>
           {Object.entries(SOURCES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}

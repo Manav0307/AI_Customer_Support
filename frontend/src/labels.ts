@@ -14,7 +14,7 @@ export const SOURCES: Record<string, string> = {
 export const GROUPS: Record<string, string> = {
   needs_human: "Needs a person",
   with_team: "With the team",
-  active: "Agent is chatting",
+  active: "In chat",
   resolved: "Resolved",
   closed: "Closed",
   opted_out: "Opted out",

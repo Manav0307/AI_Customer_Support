@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, api } from "./api";
-import { LANGUAGES, OUTCOMES, SOURCES, atTime, fullDay, handoff, reason } from "./labels";
+import { GROUPS, LANGUAGES, OUTCOMES, SOURCES, atTime, fullDay, handoff, reason } from "./labels";
 import { Steps, type Entry } from "./Timeline";
 import { Avatar, Empty, Icon, Loading } from "./ui";
 
@@ -23,7 +23,7 @@ export function Case({ id, user, version, onClose, onChange }: {
   id: number; user: string; version: string; onClose: () => void; onChange: () => void;
 }) {
   const [data, setData] = useState<Shipment>();
-  const [tab, setTab] = useState("chat");
+  const [tab, setTab] = useState<"chat" | "details">("chat");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ export function Case({ id, user, version, onClose, onChange }: {
     }
   }
 
-  if (!data) return <aside className="case">{error ? <p className="error" role="alert">{error}</p> : <Loading />}</aside>;
+  if (!data) return <aside className="case open">{error ? <p className="error" role="alert">{error}</p> : <Loading />}</aside>;
   const chat = data.conversation;
   const mine = chat?.state === "human_active" && chat.owner === user;
   const step = (name: string, body: object = {}) => api<Result>(`/api/conversations/${chat!.id}/${name}`, body);
@@ -73,7 +73,7 @@ export function Case({ id, user, version, onClose, onChange }: {
       setForm("");
       if (result.status === "succeeded") setNote("Saved in the TMS. The customer has been told.");
       else if (result.status === "pending") setNote("The TMS is slow. We keep trying and tell the customer once it is saved.");
-      else if (result.error_code === "SHIPMENT_CHANGED") throw new Error("Not saved: someone changed this shipment in the TMS. See History.");
+      else if (result.error_code === "SHIPMENT_CHANGED") throw new Error("Not saved: someone changed this shipment in the TMS. See Shipment details.");
       else if (result.error_code === "NOT_FOUND") throw new Error("Not saved: the TMS does not know this shipment.");
       else throw new Error(`Not saved: the TMS refused it (${result.error_code}).`);
     }, (e) => {
@@ -84,29 +84,31 @@ export function Case({ id, user, version, onClose, onChange }: {
   }
 
   return (
-    <aside className="case" aria-label={`Shipment ${data.awb}`}>
+    <aside className="case open" aria-label={`Shipment ${data.awb}`}>
+      <div className="case-tabs" role="group" aria-label="Shipment">
+        <button aria-pressed={tab === "chat"} onClick={() => setTab("chat")}><Icon name="chat" size={20} /> Conversation</button>
+        <button aria-pressed={tab === "details"} onClick={() => setTab("details")}><Icon name="box" size={20} /> Shipment details</button>
+        <button className="icon-button close" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+      </div>
       <header>
-        <Avatar name={data.customer_name} />
-        <div>
-          <h2>{data.customer_name}</h2>
-          <p>{data.awb} · {data.brand} · {reason(data.reason_code)}</p>
-        </div>
-        <button className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <h2>AWB: {data.awb}</h2>
+        <Badge state={chat?.state} />
+        <p>Customer: <b>{data.customer_name}</b> <i /> Reason: <b>{reason(data.reason_code)}</b></p>
       </header>
       <Situation data={data} user={user} />
-      <div className="tabs" role="group" aria-label="Shipment">
-        {[["chat", "Chat"], ["details", "Details"], ["history", "History"]].map(([name, label]) => (
-          <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{label}</button>
-        ))}
-      </div>
-      {tab === "chat" && (chat ? <Messages messages={chat.messages} /> : (
+      {tab === "chat" && (chat ? <Messages data={data} messages={chat.messages} onMore={() => setTab("details")} /> : (
         <Empty icon="chat">
           <p>We have not contacted this customer yet.</p>
           <button className="main" disabled={busy} onClick={() => run(() => api(`/api/shipments/${id}/contact`, {}))}>Start chat</button>
         </Empty>
       ))}
-      {tab === "details" && <Details data={data} onReveal={load} />}
-      {tab === "history" && <div className="history-tab"><Steps entries={data.timeline} /></div>}
+      {tab === "details" && (
+        <div className="details-tab">
+          <Details data={data} onReveal={load} />
+          <h3>Every step</h3>
+          <Steps entries={data.timeline} />
+        </div>
+      )}
 
       <footer>
         {error && <p className="error" role="alert">{error}</p>}
@@ -153,42 +155,68 @@ export function Case({ id, user, version, onClose, onChange }: {
   );
 }
 
-function Situation({ data, user }: { data: Shipment; user: string }) {
-  const chat = data.conversation;
-  let text = "Not contacted yet.";
-  if (chat) {
-    text = {
-      needs_human: `Needs a person: ${handoff(chat.handoff_reason ?? "")}.`,
-      human_active: chat.owner === user ? "You have this chat. The agent is silent." : `${chat.owner} has this chat.`,
-      opted_out: "The customer asked for no more messages.",
-      writing: "The agent is saving a change in the TMS.",
-      resolved: `Resolved: ${OUTCOMES[chat.outcome ?? ""] ?? "done"}.`,
-      closed: `Closed: ${OUTCOMES[chat.outcome ?? ""] ?? "done"}.`,
-    }[chat.state] ?? "The agent is waiting for the customer.";
-  }
-  const booked = data.booking === "return" ? "Going back to the seller."
-    : data.booking ? `Booked: ${fullDay(data.booking.date)}, ${data.booking.slot}.` : "";
-  return (
-    <p className={`situation ${chat?.state ?? ""}`}>
-      {text}{booked && <strong> {booked}</strong>}{data.tms_pending && " A TMS change is still being saved."}
-    </p>
-  );
+function Badge({ state }: { state?: string }) {
+  const group = !state ? "not_contacted" : { human_active: "with_team", collecting: "active", confirming: "active", writing: "active" }[state] ?? state;
+  return <span className={`status ${group}`}>{GROUPS[group] ?? group}</span>;
 }
 
-function Messages({ messages }: { messages: { id: number; sender: string; text: string; at: string }[] }) {
+/** Only what the team must know now. What was saved is shown under the messages. */
+function Situation({ data, user }: { data: Shipment; user: string }) {
+  const chat = data.conversation;
+  const text = chat && {
+    needs_human: `${handoff(chat.handoff_reason ?? "")}.`,
+    human_active: chat.owner === user ? "You have this chat. The agent is silent." : `${chat.owner} has this chat.`,
+    opted_out: "The customer asked for no more messages.",
+    closed: `${OUTCOMES[chat.outcome ?? ""] ?? "Closed"}.`,
+  }[chat.state];
+  return text ? <p className={`situation ${chat.state}`}>{text}</p> : null;
+}
+
+const PROBLEMS = ["write_rejected", "write_waiting", "handed_over"];
+
+function Messages({ data, messages, onMore }: {
+  data: Shipment; messages: { id: number; sender: string; text: string; at: string }[]; onMore: () => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight }); }, [messages.length]);
   const names: Record<string, string> = { customer: "Customer", agent: "Agent", human: "Team" };
+  const saved = [
+    data.booking === "return" ? "return to the seller confirmed"
+      : data.booking && `delivery booked for ${fullDay(data.booking.date)}, ${data.booking.slot}`,
+    data.address_corrected && "address corrected",
+    data.paid_online && "switched to online payment",
+  ].filter(Boolean).join(", ");
+  // The messages are right above, so the short list shows only what happened between them.
+  const steps = data.timeline.filter((e) => !["message", "write_sent", "phone_viewed"].includes(e.kind)).slice(-5);
   return (
     <div className="messages" role="log" aria-label="Messages" ref={box} tabIndex={0}>
       {messages.length === 0 && <p className="empty">No messages were sent.</p>}
       {messages.map((m) => (
-        <div key={m.id} className={m.sender === "customer" ? "bubble" : `bubble mine ${m.sender}`}>
-          <strong>{names[m.sender]}</strong>
-          <p>{m.text}</p>
-          <time dateTime={m.at}>{atTime(m.at)}</time>
+        <div key={m.id} className={m.sender === "customer" ? "line" : "line ours"}>
+          {m.sender === "customer" ? <Avatar name={data.customer_name} />
+            : <span className={`avatar ${m.sender}`} title={names[m.sender]}><Icon name={m.sender === "agent" ? "bot" : "person"} size={19} /></span>}
+          <div className={m.sender === "customer" ? "bubble" : `bubble mine ${m.sender}`} aria-label={names[m.sender]}>
+            <p>{m.text}</p>
+            <time dateTime={m.at}>{atTime(m.at)}</time>
+          </div>
         </div>
       ))}
+      {saved && <p className="saved"><Icon name="done" size={22} /><span>TMS updated: {saved}</span></p>}
+      {data.tms_pending && <p className="saved waiting"><Icon name="wait" size={22} /><span>A change is still being saved in the TMS</span></p>}
+      {steps.length > 0 && (
+        <section className="steps" aria-label="Conversation timeline">
+          <h3>Conversation timeline</h3>
+          <ol>
+            {steps.map((e, i) => (
+              <li key={i} className={PROBLEMS.includes(e.kind) ? "problem" : undefined}>
+                <Icon name={PROBLEMS.includes(e.kind) ? "wait" : "check"} size={12} />
+                <span>{e.title}</span> <time dateTime={e.at}>{atTime(e.at)}</time>
+              </li>
+            ))}
+          </ol>
+          <button className="link" onClick={onMore}>See every step</button>
+        </section>
+      )}
     </div>
   );
 }
@@ -224,10 +252,10 @@ function ReplyBox({ busy, onSend }: { busy: boolean; onSend: (text: string) => P
   }
   return (
     <form className="reply" onSubmit={send}>
-      <textarea rows={2} value={text} maxLength={1000} aria-label="Reply to the customer" placeholder="Reply to the customer"
+      <textarea rows={2} value={text} maxLength={1000} aria-label="Reply to the customer" placeholder="Type a message…"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
-      <button className="main" disabled={busy || !text.trim()}>Send</button>
+      <button className="main send" aria-label="Send" disabled={busy || !text.trim()}><Icon name="send" size={20} /></button>
     </form>
   );
 }

@@ -59,6 +59,8 @@ async def _totals(
             text(
                 f"""{_COHORT} SELECT {_COUNTS},
                 count(*) FILTER (WHERE state = 'opted_out') AS opted_out,
+                count(*) FILTER (WHERE sent_at IS NOT NULL AND first_saved IS NULL
+                    AND state NOT IN ('closed', 'opted_out')) AS pending,
                 count(*) FILTER (WHERE sent_at <= attempted_at + interval '30 minutes')
                     AS contacted_in_time,
                 percentile_cont(0.5) WITHIN GROUP (
@@ -125,6 +127,18 @@ async def read_metrics(
         ),
         values,
     )
+    trend = await session.execute(
+        text(
+            f"""{_COHORT} SELECT to_char(
+                    date_trunc(:unit, attempted_at AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD HH24'
+                ) AS at, {_COUNTS},
+                percentile_cont(0.5) WITHIN GROUP (
+                    ORDER BY greatest(extract(epoch FROM first_saved - attempted_at), 0)
+                ) FILTER (WHERE sent_at IS NOT NULL) AS seconds
+            FROM cohort GROUP BY 1 ORDER BY 1"""
+        ),
+        {**values, "unit": "hour" if days == 1 else "day"},
+    )
     by_reason = await session.execute(
         text(
             f"{_COHORT} SELECT reason_code, {_COUNTS} FROM cohort "
@@ -147,6 +161,8 @@ async def read_metrics(
         # Comparing with a period without any contacts would only mislead.
         "previous": previous if previous["contacted"] else None,
         "by_day": [dict(r._mapping) for r in by_day],
+        # In Indian time: one step per hour for a single day, otherwise one per day.
+        "trend": [dict(r._mapping) for r in trend],
         "by_reason": [dict(r._mapping) for r in by_reason],
         "cost": await _cost(session, values, current["rescued"]),
         "tms_changes": dict(writes.one()._mapping),

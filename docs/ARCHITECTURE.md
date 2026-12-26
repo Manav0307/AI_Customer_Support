@@ -129,9 +129,17 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 
 The eval endpoints follow the brief exactly and work only when `EVAL_HOOKS_ENABLED=true`. Supplied keys are encrypted and never logged. Starting the same open shipment again returns its existing conversation.
 
+## Console layout
+- **Ops Console:** five key numbers, the live list with filters, two trends, and one open shipment on the right.
+- **Analytics:** results by day and by reason, and the cost per rescue. **Settings:** tone, languages and actions per brand.
+- The trend shows the period's average, not a target, because the discovery note sets no rescue target before week 1.
+- The divider between the list and the open shipment can be dragged, or moved with the arrow keys. The browser remembers the width.
+- On tablets and phones, the open shipment covers the page and the menu shrinks or moves to the bottom.
+
 ## Metrics
 Every number covers deliveries that **failed** in the chosen period, so the numbers can be compared with each other.
 - **Contacted:** shipments to which we sent at least one message.
+- **Pending:** contacted shipments with nothing saved yet, except closed chats and opt-outs.
 - **Resolved:** contacted shipments with an outcome saved in the TMS, including RTO.
 - **Rescued %:** shipments with a re-attempt, address fix or prepaid switch saved in the TMS and no return, divided by contacted.
 - **Time to resolve:** median time from the failed attempt to the saved outcome.
