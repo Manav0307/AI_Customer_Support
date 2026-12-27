@@ -21,7 +21,7 @@ One FastAPI service runs the API, the worker and the built React pages. Postgres
 - **Frontend:** React, TypeScript and Vite. Live updates use server-sent events.
 - **Database:** Postgres. Due reminders and retries are columns there, so Redis is not needed.
 - **AI:** Qwen 3.8 27B on Groq, then GPT-OSS 120B on Groq, then Gemini 3.5 Flash-Lite. All free. The comparison is in [ai-models.md](docs/ai-models.md).
-- **Tests:** pytest, the fake TMS and Playwright for main console flows.
+- **Tests:** pytest with a real Postgres database and the fake TMS. Screens were checked by hand in a browser.
 
 ## Why we need our own database
 The TMS stores shipments and delivery updates. It does not store our chats, confirmations, retries, reminders, takeovers, AI cost or metrics.
