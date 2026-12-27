@@ -20,7 +20,7 @@ One FastAPI service runs the API, the worker and the built React pages. Postgres
 - **Backend:** Python, FastAPI, Pydantic, SQLAlchemy with Alembic, and httpx.
 - **Frontend:** React, TypeScript and Vite. Live updates use server-sent events.
 - **Database:** Postgres. Due reminders and retries are columns there, so Redis is not needed.
-- **AI:** Qwen 3.8 27B on Groq, then GPT-OSS 120B on Groq, then Gemini 3.5 Flash-Lite. All free. The comparison is in [ai-models.md](ai-models.md).
+- **AI:** Qwen 3.8 27B on Groq, then GPT-OSS 120B on Groq, then Gemini 3.5 Flash-Lite. All free. The comparison is in [ai-models.md](docs/ai-models.md).
 - **Tests:** pytest, the fake TMS and Playwright for main console flows.
 
 ## Why we need our own database
@@ -32,7 +32,7 @@ The TMS stores shipments and delivery updates. It does not store our chats, conf
 - **Understanding:** rules for STOP, yes/no, dates, slots and pincodes, then AI for masked text that the rules understand only partly or not at all.
 - **Policy:** checks dates, serviceability, brand permissions and opt-outs. Only this code approves a write.
 - **TMS gateway:** the only route to the TMS, with one limiter per key. At most 29 calls in any 60 seconds, of which polling may use 20.
-- **Send gate:** the only route to customers. It checks opt-out and forbidden promises. Details are in [safety.md](safety.md).
+- **Send gate:** the only route to customers. It checks opt-out and forbidden promises. Details are in [safety.md](docs/safety.md).
 - **Worker:** finds due work in Postgres, retries writes, sends reminders and recovers after a crash.
 
 ## How a failed delivery reaches us
@@ -137,7 +137,7 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - `POST /api/conversations/{id}/takeover`, `/messages`, `/changes`, `/handback`, `/finish`: human actions
 - `POST /api/shipments/{id}/contact`, `/phone`: start a chat by hand, show a phone number
 - `GET /api/connection`: how failures reached us in the last 24 hours
-- `POST /api/login`, `POST /api/guest`, `POST /api/logout`, `GET /api/me`: console login; guests get a limited view, described in [safety.md](safety.md)
+- `POST /api/login`, `POST /api/guest`, `POST /api/logout`, `GET /api/me`: console login; guests get a limited view, described in [safety.md](docs/safety.md)
 - `GET /api/brands`, `POST /api/brands`: brand settings
 - `GET /api/stream`: tells open consoles that something changed, so they reload
 - `GET /api/demo/timeline/{token}`: a demo chat's timeline; never for real customers
@@ -159,10 +159,27 @@ Every number covers deliveries that **failed** in the chosen period, so the numb
 - **Resolved:** contacted shipments with an outcome saved in the TMS, including RTO.
 - **Rescued %:** shipments with a re-attempt, address fix or prepaid switch saved in the TMS and no return, divided by contacted.
 - **Time to resolve:** median time from the failed attempt to the saved outcome.
-- **Cost per rescue:** messages and AI for all chats, successful or not, at paid prices, divided by rescued shipments. Hosting and desk time are shown separately. Prices are in `app/costs.py`; the reasoning is in [evaluation.md](evaluation.md).
+- **Cost per rescue:** messages and AI for all chats, successful or not, at paid prices, divided by rescued shipments. Hosting and desk time are shown separately. Prices are in `app/costs.py`; the reasoning is in [evaluation.md](docs/evaluation.md).
+
+## Trade-offs
+Each choice below has a cost, which we accepted for a five-day pilot.
+
+| We chose | Instead of | Why | What it costs us |
+|---|---|---|---|
+| Rules first, AI only for unclear messages | AI for every message | Predictable, fast, nearly free, and less private data leaves our server | New wording needs new rules or falls back to AI; about 86% correct on unseen messages |
+| Approved wording for replies | Text written by AI | The agent cannot invent a promise or a wrong date | Replies sound less personal, and each language needs its own wording |
+| A clear yes before every TMS change | Acting at once | A misread message cannot book a wrong slot | One more message per chat |
+| Webhook, with polling as backup | Only one of them | Fast contact, and nothing is lost when the TMS drops an event | More code, and some of the rate limit goes to polling |
+| Read the shipment before each write | Trusting our own copy | We do not overwrite what the desk or courier did | One more TMS call, and a gap of under a second remains |
+| A person handles changes to a booked slot | The agent rebooks | The TMS records every rebooking as a second booking | More work for the team |
+| Postgres for data, retries and reminders | Redis or a queue service | One thing to run, and a change and its event are saved together | Not built for very high volume |
+| One service with one process | Separate web and worker services | Free hosting has no workers, and locks stay simple | To grow beyond one process, chat locks must move to the database |
+| Web chat | Real WhatsApp | Business approval takes longer than the pilot | Reach and reply rates on WhatsApp are still unproven |
+| Guests may enter the demo console | Password only | Anyone can review it at once | Private details must be removed on the server, and this must be off in a real launch |
+| Free AI and hosting plans | Paid plans | No cost for a pilot | Daily AI limits and no service guarantee |
 
 ## Still to confirm
 - How often the TMS drops webhooks. Analytics counts what only polling found.
 - Slot hours. We assume morning starts at 9, afternoon at 12 and evening at 17.
 
-TMS behaviour measured in Phase 0 is in [tms-notes.md](tms-notes.md).
+TMS behaviour measured in Phase 0 is in [tms-notes.md](docs/tms-notes.md).

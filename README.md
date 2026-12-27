@@ -14,10 +14,40 @@ No account or password is needed.
 
 Guests can work on demo chats only. Names, addresses and phone numbers of other customers are hidden, and the team's own login has full access. The automated test endpoints are [described below](#test-endpoints).
 
-**Status:** complete and live: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, write-back with a timeline per shipment, [safety](docs/safety.md), the operations console, brand settings, and an [evaluation with the cost per rescue](docs/evaluation.md). See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md), [TMS notes](docs/tms-notes.md) and [how to go live](docs/deploy.md).
+## Test logins
+| Where | How to enter | What you can do |
+|---|---|---|
+| Customer chat | No login. Click **Start chat** on the home page | Write as the customer |
+| Console, as a guest | No login. Click **Explore as guest** | See everything with private details hidden, and work on demo chats |
+| Console, as the team, on your own computer | Any name, password `local-console` | Everything |
+| Console, as the team, live | Private password, not published | Everything |
+| Test endpoints | Your own TMS sandbox key, sent in the request | Play a conversation automatically |
 
-## Run it
-You need Docker.
+## Feature status
+| Requirement | Status | Where to look |
+|---|---|---|
+| M1 Discovery note | Done | [docs/discovery.md](docs/discovery.md) |
+| M2 TMS integration: retries, rate limit, pages, safe writes | Done | `backend/app/tms/`, [TMS notes](docs/tms-notes.md) |
+| M3 Conversation agent in English, Hindi, Hinglish and Tamil | Done | Home page, `backend/app/agent/` |
+| M4 Write-back and timeline | Done | "What happened" in a demo chat |
+| M5 Ops console: live list, filters, takeover, metrics | Done | [/console](https://ai-customer-support-nwya.onrender.com/console) |
+| M6 Safety: masking, no promises, STOP | Done | [docs/safety.md](docs/safety.md) |
+| G1 Evaluation and ₹ cost per rescue | Done | [docs/evaluation.md](docs/evaluation.md), Analytics |
+| G2 Settings per brand | Done | Settings in the console |
+| Bonus: pincode check | Done, live | Choose "Address problem" in a demo chat |
+| Bonus: replies in Hindi and Tamil script | Done, live | Choose the language in a demo chat |
+| Bonus: outbound voice call | **Not built** | – |
+
+**Known limits**
+- The customer channel is our own web chat, not real WhatsApp.
+- The Hindi and Tamil wording has not been checked by native speakers yet.
+- Expect about 86% correct conversations on wording the agent has never seen.
+- Free AI plans allow a few hundred unclear messages a day. After that, those chats go to a person.
+
+**More documents:** [architecture and trade-offs](ARCHITECTURE.md), [plan](docs/PLAN.md), [AI model choice](docs/ai-models.md), [how to go live](docs/deploy.md).
+
+## Setup
+You need Docker. No keys are needed, because this uses our fake TMS. To add AI, copy `.env.example` to `.env` and fill in `GROQ_API_KEY` or `GEMINI_API_KEY`. The other values are explained there and in [how to go live](docs/deploy.md).
 
 ```
 docker compose up --build
@@ -35,7 +65,7 @@ To see the webhook work, make a delivery fail and watch it appear in the console
 curl -X POST localhost:9010/v1/sandbox/ndr -H "Authorization: Bearer tms_dev" -H "Content-Type: application/json" -d '{"reason_code": "COD_NOT_READY", "language": "hi", "customer_name": "Priya"}'
 ```
 
-This uses the fake TMS, so it needs no keys. Without `GROQ_API_KEY` or `GEMINI_API_KEY` in `.env`, the agent still works, but passes unclear messages to a person.
+Without an AI key, the agent still works, but passes unclear messages to a person.
 
 ## Test endpoints
 With `EVAL_HOOKS_ENABLED=true`:
@@ -70,3 +100,25 @@ TMS_LIVE=1 pytest tests/test_tms_contract.py
 ```
 
 In PowerShell, run `$env:TMS_LIVE=1` first, then `pytest tests/test_tms_contract.py`. It takes about a minute because of the sandbox's rate limit.
+
+## AI usage log
+**Building the project.** We used Claude Code, Anthropic's coding assistant, from 24 to 27 December 2026.
+
+| Work | What AI did | What the developer did |
+|---|---|---|
+| Planning and discovery | Read the brief and the call transcript, and drafted the plan and the discovery note | Set the goals and approved each phase |
+| Code | Wrote the backend, frontend, fake TMS and deployment files | Chose FastAPI, free AI models, Render and Supabase; chose webhooks first with polling as backup; set the console layout; made every commit |
+| Tests and evaluation | Wrote and ran the tests, and wrote the harder test conversations | Tried the app and reported problems |
+| Hindi, Hinglish and Tamil wording | Wrote it | Review by native speakers is still open |
+| Documents | Wrote them | Asked for changes |
+| Going live | Prepared the settings and tested the live app | Created the accounts, entered the keys and deployed |
+
+**Inside the product.** AI reads only messages our rules cannot fully understand, after private details are masked. It fills in a small form and never writes to customers or to the TMS.
+
+| Order | Model | Provider |
+|---|---|---|
+| 1 | Qwen 3.8 27B | Groq |
+| 2 | GPT-OSS 120B | Groq |
+| 3 | Gemini 3.5 Flash-Lite | Google |
+
+How we compared them is in [docs/ai-models.md](docs/ai-models.md). In our evaluation, the 300 sample conversations needed no AI calls and our 100 harder ones needed 35.

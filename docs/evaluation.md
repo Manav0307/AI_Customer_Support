@@ -60,7 +60,7 @@ The three cases are assumptions, not forecasts. Week 1 of the pilot gives the re
 **Price sources:** [WhatsApp rules](https://developers.facebook.com/docs/whatsapp/pricing) (Meta), [WhatsApp rate in India](https://m.aisensy.com/blog/whatsapp-pricing-update-october-2026/) (a reseller; another source says ₹0.115), [Render](https://render.com/pricing), [Supabase](https://supabase.com/pricing). AI prices come from price-comparison sites, because Groq's own page did not list them. Exchange rate: ₹93 per dollar.
 
 ## Limits
-- **Not yet run on the real sandbox.** On 26 December its endpoint for creating test shipments returned HTTP 500 every time. `--live` is ready for when it works again.
+- **Only a small check on the real sandbox.** On 27 December, 9 of 9 sample conversations, one for each kind of outcome, were correct on the live app with the real TMS sandbox. Everything else ran on our local copy.
 - We wrote the harder conversations ourselves. Real customers will surprise us.
 - Hindi and Tamil wording still needs a check by native speakers.
 - "Rescued" means a fix is saved in the TMS, not that the parcel arrived.
