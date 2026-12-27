@@ -11,12 +11,14 @@ const PAGES: { id: string; name: string; about: string; icon: IconName }[] = [
   { id: "brands", name: "Settings", about: "How the agent speaks and what it may do for each brand", icon: "sliders" },
 ];
 
+type User = { name: string; guest: boolean };
+
 export function Console() {
-  const [user, setUser] = useState<string | null>();
+  const [user, setUser] = useState<User | null>();
   const [error, setError] = useState("");
   useEffect(() => {
-    api<{ name: string }>("/api/me").then(
-      (r) => setUser(r.name),
+    api<User>("/api/me").then(
+      setUser,
       (e: ApiError) => (e.status === 401 ? setUser(null) : setError(e.message)),
     );
   }, []);
@@ -27,16 +29,21 @@ export function Console() {
   return user ? <Desk user={user} onLogout={() => setUser(null)} /> : <Login onLogin={setUser} />;
 }
 
-function Login({ onLogin }: { onLogin: (name: string) => void }) {
+function Login({ onLogin }: { onLogin: (user: User) => void }) {
+  const [guests, setGuests] = useState(false);
+  useEffect(() => { api<{ enabled: boolean }>("/api/demo").then((r) => setGuests(r.enabled), () => {}); }, []);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    enter("/api/login", { name: form.get("name"), password: form.get("password") });
+  }
+  async function enter(path: string, body: object) {
     setBusy(true);
     setError("");
     try {
-      onLogin((await api<{ name: string }>("/api/login", { name: form.get("name"), password: form.get("password") })).name);
+      onLogin(await api<User>(path, body));
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -46,11 +53,18 @@ function Login({ onLogin }: { onLogin: (name: string) => void }) {
     <main className="gate">
       <form className="panel" onSubmit={submit}>
         <Logo>NDR desk</Logo>
-        <h1>Log in to the operations console</h1>
-        <label className="field">Your name<input name="name" autoComplete="name" required minLength={2} maxLength={40} autoFocus /></label>
+        <h1>{guests ? "Operations console" : "Log in to the operations console"}</h1>
+        {guests && (
+          <>
+            <button type="button" className="main wide" disabled={busy} onClick={() => enter("/api/guest", {})}><Icon name="person" size={18} /> Explore as guest</button>
+            <small>No password needed. Take over and answer demo chats; other customers' details are hidden.</small>
+            <p className="or"><span>or log in as the team</span></p>
+          </>
+        )}
+        <label className="field">Your name<input name="name" autoComplete="name" required minLength={2} maxLength={40} autoFocus={!guests} /></label>
         <label className="field">Team password<input name="password" type="password" autoComplete="current-password" required /></label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="main wide" disabled={busy}>{busy ? "Logging in…" : "Log in"}</button>
+        <button className={guests ? "quiet wide" : "main wide"} disabled={busy}>{busy ? "Logging in…" : "Log in"}</button>
         <small>Your name is shown next to what you do, so the team knows who has a chat.</small>
       </form>
     </main>
@@ -82,7 +96,7 @@ function useLive(onLoggedOut: () => void) {
   return { version, live };
 }
 
-function Desk({ user, onLogout }: { user: string; onLogout: () => void }) {
+function Desk({ user: { name: user, guest }, onLogout }: { user: User; onLogout: () => void }) {
   const start = new URLSearchParams(location.search);
   const [view, setView] = useState((PAGES.find((p) => p.id === start.get("view")) ?? PAGES[0]).id);
   const [selected, setSelected] = useState<number | null>(Number(start.get("shipment")) || null);
@@ -124,7 +138,13 @@ function Desk({ user, onLogout }: { user: string; onLogout: () => void }) {
           <span className="who" title={user}><Avatar name={user} /></span>
           <button className="icon-button phone-only" aria-label="Log out" onClick={logOut}><Icon name="logout" /></button>
         </header>
-        {view === "brands" ? <Brands /> : view === "numbers" ? <Numbers days={days} version={version} />
+        {guest && (
+          <p className="guest-note">
+            <span>You are a guest. You can take over and answer <b>demo chats</b>. Other customers' details are hidden.</span>
+            <a href="/" target="_blank" rel="noreferrer">Start a demo chat <Icon name="arrow" size={14} /></a>
+          </p>
+        )}
+        {view === "brands" ? <Brands readOnly={guest} /> : view === "numbers" ? <Numbers days={days} version={version} />
           : <Board user={user} days={days} version={version} selected={selected} onSelect={setSelected} />}
       </div>
     </div>

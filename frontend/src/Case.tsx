@@ -9,7 +9,7 @@ type Shipment = {
   id: number; awb: string; brand: string; items: string[]; reason_code: string; courier_remark: string;
   attempt_no: number; attempted_at: string; cod_amount: number; paid_online: boolean;
   customer_name: string; phone_ending: string; address: Record<string, string>; address_corrected: boolean;
-  booking: Booking | "return" | null; tms_pending: boolean; timeline: Entry[];
+  booking: Booking | "return" | null; tms_pending: boolean; read_only: boolean; timeline: Entry[];
   conversation: null | {
     id: string; state: string; language: string; source: string; owner: string | null; outcome: string | null;
     handoff_reason: string | null; customer_link: string;
@@ -99,7 +99,7 @@ export function Case({ id, user, version, onClose, onChange }: {
       {tab === "chat" && (chat ? <Messages data={data} messages={chat.messages} onMore={() => setTab("details")} /> : (
         <Empty icon="chat">
           <p>We have not contacted this customer yet.</p>
-          <button className="main" disabled={busy} onClick={() => run(() => api(`/api/shipments/${id}/contact`, {}))}>Start chat</button>
+          {!data.read_only && <button className="main" disabled={busy} onClick={() => run(() => api(`/api/shipments/${id}/contact`, {}))}>Start chat</button>}
         </Empty>
       ))}
       {tab === "details" && (
@@ -147,7 +147,8 @@ export function Case({ id, user, version, onClose, onChange }: {
             )}
           </>
         )}
-        {chat && !mine && !ask && chat.state !== "opted_out" && (
+        {data.read_only && <p className="note">Guests can only look at this one. Open a demo chat to take over and reply.</p>}
+        {chat && !data.read_only && !mine && !ask && chat.state !== "opted_out" && (
           <button className="main wide" disabled={busy} onClick={() => takeOver()}><Icon name="person" size={17} /> Take over this chat</button>
         )}
       </footer>
@@ -231,7 +232,7 @@ function Details({ data, onReveal }: { data: Shipment; onReveal: () => void }) {
     ["Courier's remark", data.courier_remark || "–"],
     ["Payment", data.paid_online ? `₹${data.cod_amount}, payment link sent` : `₹${data.cod_amount} in cash`],
     ["Address", <>{[a.line1, a.landmark, a.city, a.pincode].filter(Boolean).join(", ")}{data.address_corrected && <small>Corrected in this case</small>}</>],
-    ["Phone", phone || (
+    ["Phone", !data.phone_ending ? "Hidden from guests" : phone || (
       <>•••••• {data.phone_ending} <button className="link" onClick={() =>
         api<{ phone: string }>(`/api/shipments/${data.id}/phone`, {}).then((r) => { setPhone(r.phone); onReveal(); }, () => {})
       }>Show</button><small>History records who looked</small></>
@@ -239,7 +240,7 @@ function Details({ data, onReveal }: { data: Shipment; onReveal: () => void }) {
   ];
   if (chat) {
     rows.push(["Language", LANGUAGES[chat.language] ?? chat.language], ["Chat type", SOURCES[chat.source] ?? chat.source]);
-    rows.push(["Customer's view", <a href={chat.customer_link} target="_blank" rel="noreferrer">Open the customer's chat page</a>]);
+    if (chat.customer_link) rows.push(["Customer's view", <a href={chat.customer_link} target="_blank" rel="noreferrer">Open the customer's chat page</a>]);
   }
   return <dl className="details">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 }

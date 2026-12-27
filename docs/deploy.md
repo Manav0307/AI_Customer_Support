@@ -14,7 +14,7 @@ Create a **Web Service** from the GitHub repo: language Docker, branch `main`, r
 | `TMS_BASE_URL`, `TMS_API_KEY` | From the TMS |
 | `GROQ_API_KEY`, `GEMINI_API_KEY` | From the AI providers |
 | `EVAL_HOOKS_ENABLED` | `true` for automated tests |
-| `DEMO_ENABLED` | `true` for a sandbox TMS only: anyone can then change its shipments |
+| `DEMO_ENABLED` | `true` for a sandbox TMS only: anyone can then change its shipments and enter the console as a guest |
 | `OUTREACH_ENABLED` | `true` to contact customers automatically |
 
 `PUBLIC_URL` is needed only if the host does not provide `RENDER_EXTERNAL_URL`. Without either, the app cannot register its webhook and polls every minute.

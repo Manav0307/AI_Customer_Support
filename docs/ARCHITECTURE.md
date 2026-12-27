@@ -137,7 +137,7 @@ A unique database rule allows one active re-attempt per NDR. A lost response the
 - `POST /api/conversations/{id}/takeover`, `/messages`, `/changes`, `/handback`, `/finish`: human actions
 - `POST /api/shipments/{id}/contact`, `/phone`: start a chat by hand, show a phone number
 - `GET /api/connection`: how failures reached us in the last 24 hours
-- `POST /api/login`, `POST /api/logout`, `GET /api/me`: console login
+- `POST /api/login`, `POST /api/guest`, `POST /api/logout`, `GET /api/me`: console login; guests get a limited view, described in [safety.md](safety.md)
 - `GET /api/brands`, `POST /api/brands`: brand settings
 - `GET /api/stream`: tells open consoles that something changed, so they reload
 - `GET /api/demo/timeline/{token}`: a demo chat's timeline; never for real customers

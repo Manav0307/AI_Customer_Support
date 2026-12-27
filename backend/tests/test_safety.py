@@ -3,6 +3,7 @@
 import io
 import json
 import logging
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -263,7 +264,7 @@ async def test_the_desk_needs_a_login(customer, monkeypatch):  # noqa: F811
     assert (await api.post("/api/login", json={**login, "password": "x"})).status_code == 401
     r = await api.post("/api/login", json=login)
     assert "HttpOnly" in r.headers["set-cookie"] and "SameSite=strict" in r.headers["set-cookie"]
-    assert (await api.get("/api/me")).json() == {"name": "Fatima"}
+    assert (await api.get("/api/me")).json() == {"name": "Fatima", "guest": False}
     r = await api.get(url)
     assert (
         r.json()["timeline"][0]["kind"] == "delivery_failed"
@@ -285,6 +286,8 @@ async def test_the_desk_needs_a_login(customer, monkeypatch):  # noqa: F811
 
 
 class _WithCookie:
+    method, url, state = "GET", httpx.URL("http://app/api/me"), SimpleNamespace()
+
     def __init__(self, value: str) -> None:
         self.cookies = {"desk": value}
 

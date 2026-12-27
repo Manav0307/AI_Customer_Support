@@ -20,7 +20,8 @@ from app.agent import calendar
 from app.agent.service import Agent, StaffError
 from app.agent.templates import TONES, say
 from app.brands import Action, BrandRules, Language, Tone
-from app.desk import DeskUser, desk_user
+from app.desk import GUEST, DeskUser, desk_user
+from app.guests import hide_case, hide_name, is_private
 from app.metrics import Scope, read_metrics
 from app.models import (
     BrandSettings,
@@ -76,12 +77,10 @@ def _visible(request: Request, f: Filters) -> list[ColumnElement[bool]]:
     if f.source:
         rules.append(Conversation.source == f.source)
     if q := f.q.strip():
-        rules.append(
-            or_(
-                Ndr.awb.icontains(q, autoescape=True),
-                Ndr.customer_name.icontains(q, autoescape=True),
-            )
-        )
+        matches = [Ndr.awb.icontains(q, autoescape=True)]
+        if not request.state.guest:  # finding a hidden name would reveal it
+            matches.append(Ndr.customer_name.icontains(q, autoescape=True))
+        rules.append(or_(*matches))
     return rules
 
 
@@ -136,12 +135,18 @@ async def shipments(
             .offset((page - 1) * PAGE)
         )  # fmt: skip
         return {
-            "rows": [dict(r._mapping) for r in rows],
+            "rows": [_shown_row(dict(r._mapping), request.state.guest) for r in rows],
             "counts": counts,
             "total": sum(counts.values()) if group == "all" else counts.get(group, 0),
             "page": page,
             "per_page": PAGE,
         }
+
+
+def _shown_row(row: dict[str, Any], guest: bool) -> dict[str, Any]:
+    if guest and is_private(row["source"]):
+        row["customer_name"] = hide_name(row["customer_name"])
+    return row
 
 
 @router.get("/filters")
@@ -190,7 +195,7 @@ async def shipment(ndr_id: int, request: Request) -> dict[str, Any]:
         )
         saved = {w.action: w.payload for w in writes if w.status == "succeeded"}
         booking = saved.get("rto") and "return" or saved.get("reattempt")
-        return {
+        case = {
             "id": ndr.id,
             "awb": ndr.awb,
             "brand": ndr.brand,
@@ -221,7 +226,9 @@ async def shipment(ndr_id: int, request: Request) -> dict[str, Any]:
                 "messages": messages,
             },
             "timeline": await read_timeline(session, ndr.tenant_id, ndr.awb),
+            "read_only": False,
         }
+        return hide_case(case) if request.state.guest else case
 
 
 @router.post("/shipments/{ndr_id}/phone")
@@ -248,10 +255,16 @@ async def contact(ndr_id: int, request: Request) -> dict[str, bool]:
 # Actions in a chat
 
 
-async def _agent(conversation_id: str, request: Request) -> Agent:
+async def _agent(conversation_id: str, request: Request, user: DeskUser) -> Agent:
     async with request.app.state.sessions() as session:
-        if await session.get(Conversation, conversation_id) is None:
-            raise HTTPException(404, "No such conversation")
+        chat = await session.get(Conversation, conversation_id)
+    if chat is None:
+        raise HTTPException(404, "No such conversation")
+    if request.state.guest:
+        if is_private(chat.source):
+            raise HTTPException(403, "Guests can only do this in demo chats.")
+        if chat.state == "human_active" and not chat.owner.startswith(GUEST):
+            raise HTTPException(403, f"{chat.owner} from the team has this chat.")
     return request.app.state.agent
 
 

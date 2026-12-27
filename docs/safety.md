@@ -26,5 +26,7 @@ Every log line, including error traces, is cleaned before it is written: phones,
 ## Access
 - Customer chats open only through a signed link.
 - The console uses one shared password plus the person's name, which the timeline records for every action. Phone numbers are hidden until someone asks, and the timeline records who did. Sessions last 12 hours, and changing the password logs everyone out. Failed and successful logins share a limit of 10 a minute.
-- A real launch needs a personal account per person.
+- **Guests** can open the console without a password, but only on a demo server (`DEMO_ENABLED=true`). They can act in demo chats. Everywhere else they only read, with names, phones, typed addresses and customer chat links removed on the server. Every other action is refused by default, so a new one is closed to guests until we open it.
+- Guests cannot touch chats from the automated test endpoints, and cannot take a chat from the team.
+- A real launch needs a personal account per person, and no guests.
 - TMS keys are encrypted in the database.

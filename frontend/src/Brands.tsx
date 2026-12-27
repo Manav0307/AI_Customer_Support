@@ -18,7 +18,7 @@ const names = (options: [string, string][], ids: string[]) =>
   ids.length === options.length ? "All" : options.filter(([id]) => ids.includes(id)).map(([, name]) => name).join(", ") || "None";
 
 /** How the agent speaks and what it may do for each brand. */
-export function Brands() {
+export function Brands({ readOnly }: { readOnly: boolean }) {
   const [data, setData] = useState<Data>();
   const [editing, setEditing] = useState<string>();
   const [error, setError] = useState("");
@@ -50,13 +50,13 @@ export function Brands() {
           </table>
         </div>
       </section>
-      {brand && <Editor key={brand.brand} brand={brand} examples={data.examples} onClose={() => setEditing(undefined)} onSaved={load} />}
+      {brand && <Editor key={brand.brand} readOnly={readOnly} brand={brand} examples={data.examples} onClose={() => setEditing(undefined)} onSaved={load} />}
     </main>
   );
 }
 
-function Editor({ brand, examples, onClose, onSaved }: {
-  brand: Brand; examples: Data["examples"]; onClose: () => void; onSaved: () => Promise<void>;
+function Editor({ brand, readOnly, examples, onClose, onSaved }: {
+  brand: Brand; readOnly: boolean; examples: Data["examples"]; onClose: () => void; onSaved: () => Promise<void>;
 }) {
   const [settings, setSettings] = useState<Settings>({
     brand: brand.brand, tone: brand.tone, languages: brand.languages, actions: brand.actions,
@@ -104,10 +104,11 @@ function Editor({ brand, examples, onClose, onSaved }: {
           <legend>What the agent may do</legend>
           {boxes(ACTIONS, "actions")}
         </fieldset>
+        {readOnly && <p className="note">Guests can try the options here, but not save them.</p>}
         {settings.languages.length === 0 && <p className="error" role="alert">Choose at least one language.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {saved && <p className="note" role="status">Saved. It applies from the agent's next message.</p>}
-        <button className="main" disabled={busy || settings.languages.length === 0}>{busy ? "Saving…" : "Save"}</button>
+        <button className="main" disabled={busy || readOnly || settings.languages.length === 0}>{busy ? "Saving…" : "Save"}</button>
       </form>
     </aside>
   );

@@ -61,16 +61,20 @@ def _session_signature(content: str) -> str:
     return hmac.new(_derive("session"), message, hashlib.sha256).hexdigest()
 
 
-def session_token(name: str) -> str:
+def session_token(name: str, *, guest: bool = False) -> str:
     """Proof that this person logged in. The browser stores it as a cookie."""
     expires = int(time.time()) + SESSION_HOURS * 3600
-    content = f"{expires}|{name}".encode().hex()
+    role = "guest" if guest else "team"
+    content = f"{expires}|{role}|{name}".encode().hex()
     return f"{content}.{_session_signature(content)}"
 
 
-def read_session(token: str) -> str | None:
+def read_session(token: str) -> tuple[str, bool] | None:
+    """The name, and whether this is a guest."""
     content, _, signature = token.partition(".")
     if not hmac.compare_digest(signature.encode(), _session_signature(content).encode()):
         return None
-    expires, name = bytes.fromhex(content).decode().split("|", 1)
-    return name if int(expires) > time.time() else None
+    parts = bytes.fromhex(content).decode().split("|", 2)
+    if len(parts) != 3 or int(parts[0]) <= time.time():
+        return None
+    return parts[2], parts[1] != "team"
