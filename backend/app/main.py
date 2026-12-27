@@ -99,6 +99,7 @@ async def add_security_headers(request: Request, call_next) -> Response:
     return response
 
 
+@app.head("/health", include_in_schema=False)  # some uptime monitors ask this way
 @app.get("/health")
 async def health(response: Response) -> dict[str, str]:
     try:

@@ -162,7 +162,7 @@ Every number covers deliveries that **failed** in the chosen period, so the numb
 - **Cost per rescue:** messages and AI for all chats, successful or not, at paid prices, divided by rescued shipments. Hosting and desk time are shown separately. Prices are in `app/costs.py`; the reasoning is in [evaluation.md](evaluation.md).
 
 ## Still to confirm
-- The real webhook format, after the first deployment. The code accepts any JSON that contains a shipment number.
+- How often the TMS drops webhooks. Analytics counts what only polling found.
 - Slot hours. We assume morning starts at 9, afternoon at 12 and evening at 17.
 
 TMS behaviour measured in Phase 0 is in [tms-notes.md](tms-notes.md).

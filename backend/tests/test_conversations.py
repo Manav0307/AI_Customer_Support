@@ -1,6 +1,7 @@
 """Whole conversations through the eval endpoints, checked against the TMS."""
 
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from sqlalchemy import select, update
 
 from app.agent.llm import Reading, Usage
 from app.agent.service import Agent
+from app.agent.templates import say
 from app.config import get_settings
 from app.models import AiCall, Conversation, Proposal, TmsWrite
 
@@ -109,8 +111,6 @@ SCRIPT = {
 
 @pytest.mark.parametrize("language", SCRIPTS)
 async def test_every_outcome_in_every_language(customer, language):
-    import re
-
     slot, address, pay, back = SCRIPTS[language]
     code = None if language == "hinglish" else language
 
@@ -141,6 +141,36 @@ async def test_every_outcome_in_every_language(customer, language):
     await customer.say(YES[language])
     assert customer.events == ["RTO_CONFIRMED"]
     assert customer.reader.seen == []  # none of this needed AI
+
+
+async def test_an_address_in_english_letters_does_not_change_the_language(customer):
+    await customer.open("ADDRESS_ISSUE", "ta")
+    reply = await customer.say("12, Anna Salai, near Bus Stand, Kolkata 700001")
+    assert re.search(SCRIPT["ta"], reply) and "700001" in reply
+    # Only the pincode is missing, so ask only for that, and remember the time.
+    assert await customer.say("நாளை காலை") == say("ask_pincode", "ta")
+    reply = await customer.say("600002")
+    assert "Anna Salai" in reply and re.search(SCRIPT["ta"], reply)
+    await customer.say("ஆம்")
+    assert customer.shipment["address"]["line1"] == "12, Anna Salai, Kolkata"
+    assert customer.shipment["next_attempt"]["slot"] == "morning"
+
+
+async def test_the_city_is_not_saved_twice(customer):
+    await customer.open("ADDRESS_ISSUE")
+    await customer.say("Flat 12, Mumbai Road, near City Mall, mumbai 400050")
+    await customer.say("yes")
+    saved = customer.shipment["address"]
+    assert (saved["line1"], saved["city"]) == ("Flat 12, Mumbai Road", "Mumbai")
+
+
+async def test_the_address_question_does_not_repeat_forever(customer):
+    await customer.open("ADDRESS_ISSUE")
+    for _ in range(3):
+        await customer.say("tomorrow morning")
+        assert (await customer.chat()).state == "collecting"
+    await customer.say("tomorrow morning")
+    assert (await customer.chat()).state == "needs_human"
 
 
 @pytest.mark.skipif(not PACK.exists(), reason="the client's pack is not in the repository")

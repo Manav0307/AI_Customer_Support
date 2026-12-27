@@ -34,7 +34,13 @@ Measured on 24 December 2026 with our own sandbox key. Items marked **[test]** a
 - Two simultaneous writes with one key produced one re-attempt.
 - Random 500s appeared on 2 of about 100 calls in the first probes, both on reads. One later 500 took 12 seconds to arrive, so requests need a timeout.
 
+- `POST /v1/sandbox/ndr` and `POST /v1/sandbox/tenants` returned 500 every time on 26 December, while reads worked. Both worked again on 27 December. When creating fails, our demo uses an existing delivery.
+
+## Webhook
+Checked on the live app on 27 December 2026.
+- `POST /v1/webhooks` with a `url` registers an address, and events for new NDRs then arrive there.
+- Both test events contained a shipment number that our code found, and arrived within 0.1 seconds of the failure.
+
 ## Not known yet
 - **Whether a failed write was still applied.** We saw no failed writes. The brief says the test TMS does this, so our fake can produce it.
-- **Webhook format.** Registration works, even with an empty body, but receiving an event needs a public URL. Check after the first deployment.
-- **Creating test data failed on 26 December.** `POST /v1/sandbox/ndr` and `POST /v1/sandbox/tenants` returned 500 every time, while reads worked. The demo then uses an existing delivery.
+- **How often webhooks are dropped.** We received 2 of 2 in the first live check, which is too few to judge.

@@ -25,6 +25,7 @@ async def test_health_reports_an_unreachable_database(monkeypatch):
     transport = httpx.ASGITransport(main.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://app") as client:
         response = await client.get("/health")
+        assert (await client.head("/health")).status_code == 503
     assert response.status_code == 503
     assert response.json()["database"] == "unavailable"
 

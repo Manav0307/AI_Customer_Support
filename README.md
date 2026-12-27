@@ -2,7 +2,9 @@
 
 An AI agent that contacts customers after a failed delivery, fixes the problem in their language and updates the transport system (TMS).
 
-**Status:** Phases 0 to 7 complete: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, write-back with a timeline per shipment, [safety](docs/safety.md), the operations console, brand settings, and an [evaluation with the cost per rescue](docs/evaluation.md). See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) [TMS notes](docs/tms-notes.md) and [how to go live](docs/deploy.md).
+**Live:** https://ai-customer-support-nwya.onrender.com. Start a demo chat there and reply as the customer.
+
+**Status:** complete and live: setup, [discovery note](docs/discovery.md), TMS integration, the conversation agent, write-back with a timeline per shipment, [safety](docs/safety.md), the operations console, brand settings, and an [evaluation with the cost per rescue](docs/evaluation.md). See the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md), [AI model choice](docs/ai-models.md) [TMS notes](docs/tms-notes.md) and [how to go live](docs/deploy.md).
 
 ## Run it
 You need Docker.

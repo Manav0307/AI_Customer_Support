@@ -72,6 +72,12 @@ def city_for(pincode: str) -> str | None:
     return CITIES.get(pincode[:3])
 
 
+def without_city(line1: str, city: str) -> str:
+    """The city has its own field, so "Linking Road, Mumbai" becomes "Linking Road"."""
+    kept = [p for p in line1.split(", ") if p.casefold() != city.casefold()]
+    return ", ".join(kept) or line1
+
+
 def mentions_address(text: str) -> bool:
     plain = clean(text)
     return bool(ADDRESS_WORDS.found(words(plain)) or PIN_PLAIN.search(plain))

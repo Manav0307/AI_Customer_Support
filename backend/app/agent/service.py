@@ -5,6 +5,7 @@ The customer's data changes only after a clear yes to an exact proposal.
 
 import asyncio
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -16,7 +17,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import calendar
-from app.agent.address import AddressParts, city_for, mentions_address, parse_address
+from app.agent.address import (
+    AddressParts,
+    city_for,
+    mentions_address,
+    parse_address,
+    without_city,
+)
 from app.agent.llm import Reader, Reading
 from app.agent.masking import mask, may_contain_address
 from app.agent.rules import Message, detect_language, read_message
@@ -38,6 +45,7 @@ ENDED = ("resolved", "closed")
 WITH_HUMAN = ("needs_human", "human_active")
 MAX_UNCLEAR = 2
 MAX_BAD_PINCODES = 3
+MAX_ADDRESS_ASKS = 3  # for a customer who answers, but never with the address
 MAX_AI_CALLS = 8  # in one chat, so nobody can use up the daily free quota
 MIN_LINE1 = 5  # the TMS refuses shorter ones
 OUTCOMES = {
@@ -602,7 +610,10 @@ class Turn:
         chat = self._chat
         chat.nudge_at = None
         message = read_message(text, calendar.today(self._now))
-        if language := detect_language(text):
+        language = detect_language(text)
+        if language == "en" and re.search(r"\d", text) and mentions_address(text):
+            language = None  # people type addresses in English, whatever they speak
+        if language:
             chat.language = self._rules.speak(language)
             self._language_known = True
 
@@ -875,8 +886,17 @@ class Turn:
         if actions:
             await self._propose(actions)
         elif needs_address:
-            key = "ask_address_first" if day or slot or wants_delivery else "ask_address"
-            await self._ask("address", self._say(key))
+            asks = details.get("address_asks", 0) + 1
+            self._chat.details = {**details, "address_asks": asks}
+            draft = details.get("draft") or {}
+            if asks > MAX_ADDRESS_ASKS:
+                await self._to_human("not_understood")
+            elif any(draft.values()):
+                missing = _missing_part(draft)
+                await self._ask(missing, self._say(f"ask_{missing}"))
+            else:
+                key = "ask_address_first" if day or slot or wants_delivery else "ask_address"
+                await self._ask("address", self._say(key))
         elif day:
             named = date_name(date.fromisoformat(day), self._chat.language)
             await self._ask("slot", self._say("ask_time", date=named))
@@ -924,11 +944,7 @@ class Turn:
 
         details["draft"] = draft
         self._chat.details = details
-        if len(draft.get("line1", "")) < MIN_LINE1:
-            missing = "line1"
-        else:
-            missing = next((f for f in ("landmark", "pincode") if not draft.get(f)), None)
-        if missing:
+        if missing := _missing_part(draft):
             nothing_yet = not any(draft.values())
             await self._replace_open_proposal()
             await self._ask(
@@ -944,6 +960,7 @@ class Turn:
             city = self._ndr.address.get("city")
         if city:
             address["city"] = city
+            address["line1"] = without_city(address["line1"], city)
         details["address"] = address
         details.pop("draft", None)
         self._chat.details = details
@@ -1218,6 +1235,12 @@ def _first_question(reason_code: str, rules: BrandRules) -> str:
     question = FIRST_QUESTION.get(reason_code, "slot")
     needs = {"refused": "rto", "payment": "payment-mode"}.get(question)
     return question if needs is None or needs in rules.actions else "slot"
+
+
+def _missing_part(draft: dict[str, str]) -> str | None:
+    if len(draft.get("line1", "")) < MIN_LINE1:
+        return "line1"
+    return next((f for f in ("landmark", "pincode") if not draft.get(f)), None)
 
 
 def _address_text(address: dict[str, str]) -> str:
